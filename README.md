@@ -1,5 +1,6 @@
 # Fronius Wattpilot Integration for Home Assistant
 
+<!-- ha-marketplace:exclude-start -->
 <!-- BADGES:START -->
 
 [![Marketplace and HACS](https://img.shields.io/badge/Marketplace%20%7C%20HACS-Default-orange.svg)](https://www.hacs.xyz/docs/marketplace/)
@@ -9,10 +10,13 @@
 [![License](https://img.shields.io/github/license/tinkerologie/ha-wattpilot)](./LICENSE)
 
 <!-- BADGES:END -->
+<!-- ha-marketplace:exclude-end -->
 
 Custom Home Assistant integration for monitoring and controlling Fronius Wattpilot EV chargers using a reverse-engineered WebSocket API.
 
+<!-- ha-marketplace:exclude-start -->
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tinkerologie&repository=ha-wattpilot&category=integration)
+<!-- ha-marketplace:exclude-end -->
 
 ## Features
 
@@ -31,6 +35,7 @@ Fronius Wattpilot Home 11 J, Wattpilot Home 22 J and Wattpilot Flex. Entities th
 - Home Assistant **2026.9** or newer.
 - The charger's password from the Wattpilot app (Settings → WiFi → Show password) or the sticker on the charger.
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 ### HACS (recommended)
@@ -58,10 +63,13 @@ gh release verify-asset <tag> wattpilot.zip --repo tinkerologie/ha-wattpilot   #
 ```
 
 Releases from before the zip (2026.10.2 and older) have no `wattpilot.zip`. Choosing one of those in HACS or the Marketplace can fail to download; install a newer release instead.
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
+<!-- ha-marketplace:exclude-start -->
 [![Add integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=wattpilot)
+<!-- ha-marketplace:exclude-end -->
 
 Chargers on your network are **discovered automatically** (zeroconf): Home Assistant shows a _Discovered_ card, and you only enter the charger password. If the charger later gets a new IP address, discovery updates the integration for you.
 
@@ -79,9 +87,11 @@ Home Assistant connects once before saving, so a wrong address or password is re
 - **Change the address or password later**: open the integration, then **⋮ → Reconfigure**. Leave the password empty to keep the current one.
 - **Password changed on the charger**: Home Assistant shows a _Reauthentication required_ notice; enter the new password there.
 
+<!-- ha-marketplace:exclude-start -->
 ### Removal
 
 Go to **Settings → Devices & services → Fronius Wattpilot**, open the **⋮** menu of the charger and select **Delete**. Then remove the integration from HACS if you no longer need it. Dashboard cards that used the charger show a "No Wattpilot charger found" notice until you remove them.
+<!-- ha-marketplace:exclude-end -->
 
 ## Dashboard cards
 
@@ -196,6 +206,7 @@ Debug logs contain the raw messages from the charger, including your Wi-Fi netwo
 
 When you report dropouts, include the debug log around a dropout and the diagnostics download (**Settings → Devices & services → Fronius Wattpilot → ⋮ → Download diagnostics**). The log shows each availability change once, with its reason (`unavailable because charger disconnected`, `… coordinator unavailable`), any address change from discovery (`moved from … to …`), and when the connection closes. The diagnostics show `coordinator.last_update_success` and the `websockets` version.
 
+<!-- ha-marketplace:exclude-start -->
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -220,3 +231,4 @@ Copyright (c) 2023 @mk-maddin - Original Author
 Copyright (c) 2024-2025 @ruaan-deysel - Current Maintainer
 
 See [NOTICE](NOTICE) file for additional attribution information.
+<!-- ha-marketplace:exclude-end -->
