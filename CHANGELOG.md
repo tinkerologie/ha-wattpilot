@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Fewer recorder rows for unchanged values**: entities write a state whose value did not change at most once per minute (`ATTR_ONLY_WRITE_INTERVAL`, 60 s). The charger pushes Charging Power (`nrg`) about once per second, also at 0 W, because the per-phase voltages in its attributes change; every write created a recorder states row, about 86,000 rows per day for this one sensor (measured: 617,065 rows in 7 days, of which 38,654 were value changes; the charging station temperature added 132,195 rows for 35,318 changes). Value changes are still written immediately; attributes of an unchanged value can lag up to a minute. Ported from mk-maddin/wattpilot-HA c7445ec, adapted because sensor validation already stores the new value in `_attr_native_value`, so the throttle compares against the last written value.
+
 ## [2026.12.0] - 2026-12-06
 
 ### Fixed
