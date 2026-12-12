@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -14,6 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from packaging.version import InvalidVersion, Version
 
 from .const import (
+    ATTR_ONLY_WRITE_INTERVAL,
     CONF_CONNECTION,
     DOMAIN,
 )
@@ -239,6 +241,8 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
     _attr_has_entity_name = True
     _state_attr = "state"
     _last_unavailable_reason: str | None = None
+    _last_write: float | None = None
+    _last_written_state: Any = None
 
     def __init__(
         self,
@@ -631,6 +635,33 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
         """Async: Validate the given state for platform specific requirements."""
         return state
 
+    def _write_state(self, state: Any) -> None:
+        """
+        Set the new state and write it, throttling writes where only attributes changed.
+
+        The charger pushes properties such as nrg (Charging Power) about once per
+        second, also while idle at 0 W, because the per-phase voltages in the
+        attributes keep changing. Each write bumps last_updated, so the recorder
+        stored a states row every second for an unchanged value. A write whose value
+        equals the last written one is skipped unless the last write is at least
+        ATTR_ONLY_WRITE_INTERVAL seconds old; value changes are written immediately.
+
+        The comparison uses the last written value, not the state attribute: sensor
+        validation already stores the new value in _attr_native_value before this
+        method runs.
+        """
+        setattr(self, self._state_attr, state)
+        now = time.monotonic()
+        if (
+            self._last_write is not None
+            and state == self._last_written_state
+            and now - self._last_write < ATTR_ONLY_WRITE_INTERVAL
+        ):
+            return
+        self._last_written_state = state
+        self._last_write = now
+        self.async_write_ha_state()
+
     async def async_local_poll(self) -> None:
         """Async: Poll the latest data and states from the entity."""
         try:
@@ -688,8 +719,7 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
 
             state = await self._async_update_validate_platform_state(state)
             if state is not None:
-                setattr(self, self._state_attr, state)
-                self.async_write_ha_state()
+                self._write_state(state)
         except Exception as e:
             _LOGGER.error(
                 "%s - %s: async_local_poll failed: %s (%s.%s)",
@@ -734,8 +764,7 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
 
             state = await self._async_update_validate_platform_state(state)
             if state is not None:
-                setattr(self, self._state_attr, state)
-                self.async_write_ha_state()
+                self._write_state(state)
             else:
                 await self.async_local_poll()
         except Exception as e:

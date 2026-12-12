@@ -24,6 +24,8 @@ CONF_LOCAL: Final = "local"
 CONF_SERIAL: Final = "serial"
 
 DEFAULT_TIMEOUT: Final = 15
+# Seconds between two state writes whose value did not change (attribute-only updates)
+ATTR_ONLY_WRITE_INTERVAL: Final = 60
 
 EVENT_PROPS_ID: Final = DOMAIN + "_property_message"
 EVENT_PROPS: Final = ["ftt", "cak"]

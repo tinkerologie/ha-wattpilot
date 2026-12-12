@@ -1,0 +1,102 @@
+"""State writes of unchanged values are throttled; value changes are written at once."""
+
+from __future__ import annotations
+
+from typing import Any
+from unittest.mock import MagicMock, PropertyMock, patch
+
+import pytest
+from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
+from homeassistant.core import HomeAssistant
+
+from custom_components.wattpilot.const import ATTR_ONLY_WRITE_INTERVAL
+from custom_components.wattpilot.descriptions import (
+    SOURCE_PROPERTY,
+    WattpilotSensorEntityDescription,
+)
+from custom_components.wattpilot.entities import ChargerPlatformEntity
+from custom_components.wattpilot.sensor import ChargerSensor
+
+MONOTONIC = "custom_components.wattpilot.entities.time.monotonic"
+ENABLED = "custom_components.wattpilot.entities.CoordinatorEntity.enabled"
+
+
+def _entity(
+    hass: HomeAssistant, entry: Any, charger: MagicMock
+) -> ChargerPlatformEntity:
+    charger.all_properties = {"test_prop": "a"}
+    desc = WattpilotSensorEntityDescription(
+        key="test", charger_key="test_prop", name="Test", source=SOURCE_PROPERTY
+    )
+    entity = ChargerPlatformEntity(hass, entry, desc, charger)
+    entity._state_attr = "state"
+    entity.async_write_ha_state = MagicMock()  # type: ignore[method-assign]
+    return entity
+
+
+async def _push(entity: ChargerPlatformEntity, value: Any, now: float) -> None:
+    with (
+        patch(ENABLED, new_callable=PropertyMock, return_value=True),
+        patch(MONOTONIC, return_value=now),
+    ):
+        await entity.async_local_push(value)
+
+
+@pytest.mark.asyncio
+async def test_unchanged_value_written_once_per_interval(
+    mock_hass: HomeAssistant, mock_config_entry: Any, mock_charger: MagicMock
+) -> None:
+    """A repeated value is skipped until ATTR_ONLY_WRITE_INTERVAL has passed."""
+    entity = _entity(mock_hass, mock_config_entry, mock_charger)
+
+    await _push(entity, "a", 1000.0)
+    await _push(entity, "a", 1001.0)
+    await _push(entity, "a", 1000.0 + ATTR_ONLY_WRITE_INTERVAL - 0.1)
+    assert entity.async_write_ha_state.call_count == 1
+
+    await _push(entity, "a", 1000.0 + ATTR_ONLY_WRITE_INTERVAL)
+    assert entity.async_write_ha_state.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_changed_value_written_immediately(
+    mock_hass: HomeAssistant, mock_config_entry: Any, mock_charger: MagicMock
+) -> None:
+    """A new value is written at once, however short the time since the last write."""
+    entity = _entity(mock_hass, mock_config_entry, mock_charger)
+
+    await _push(entity, "a", 1000.0)
+    await _push(entity, "b", 1000.5)
+    await _push(entity, "a", 1000.6)
+    assert entity.async_write_ha_state.call_count == 3
+    assert entity.state == "a"
+
+
+@pytest.mark.asyncio
+async def test_sensor_value_change_not_throttled(
+    mock_hass: HomeAssistant, mock_config_entry: Any, mock_charger: MagicMock
+) -> None:
+    """
+    Sensor validation stores the new value in _attr_native_value before the write.
+
+    The throttle must compare with the last written value, or a power sensor would
+    treat every new reading as unchanged and write only once a minute.
+    """
+    mock_charger.all_properties = {"test_power": 0.0}
+    desc = WattpilotSensorEntityDescription(
+        key="test_power",
+        charger_key="test_power",
+        source=SOURCE_PROPERTY,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="W",
+    )
+    sensor = ChargerSensor(mock_hass, mock_config_entry, desc, mock_charger)
+    sensor.async_write_ha_state = MagicMock()  # type: ignore[method-assign]
+
+    await _push(sensor, 0.0, 1000.0)
+    await _push(sensor, 1500.0, 1001.0)
+    await _push(sensor, 1500.0, 1002.0)
+    await _push(sensor, 1600.0, 1003.0)
+    assert sensor.async_write_ha_state.call_count == 3
+    assert sensor.native_value == 1600.0
