@@ -178,3 +178,63 @@ async def test_write_throttle_seconds_skips_coordinator_sync_tasks_within_window
     with patch(MONOTONIC, return_value=1000.0 + LAST_MESSAGE_WRITE_INTERVAL):
         sensor._handle_coordinator_update()
     mock_hass.async_create_task.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_write_state_unavailable_skips_redundant_write_and_cancels_timer(
+    mock_hass: HomeAssistant, mock_config_entry: Any, mock_charger: MagicMock
+) -> None:
+    """Late pushes while HA already shows unavailable skip redundant writes and cancel timers."""
+    from homeassistant.const import STATE_UNAVAILABLE
+
+    entity = _entity(mock_hass, mock_config_entry, mock_charger)
+    entity.entity_id = "sensor.test"
+    mock_hass.states.get = MagicMock(return_value=MagicMock(state=STATE_UNAVAILABLE))
+
+    timer_cancel = MagicMock()
+    entity._trailing_write_unsub = timer_cancel
+    entity._last_write = 1000.0
+    entity._last_written_state = "a"
+
+    mock_charger.connected = False
+    await _push(entity, "b", 1002.0)
+
+    entity.async_write_ha_state.assert_not_called()
+    timer_cancel.assert_called_once()
+    assert entity._trailing_write_unsub is None
+    assert entity._last_write is None
+    assert entity.state != "b"
+
+
+@pytest.mark.asyncio
+async def test_write_throttle_seconds_does_not_mutate_state_when_throttled(
+    mock_hass: HomeAssistant, mock_config_entry: Any, mock_charger: MagicMock
+) -> None:
+    """Throttled writes leave the entity's in-memory state matching the written HA state."""
+    import datetime as dt
+
+    t0 = dt.datetime(2026, 12, 13, 3, 0, 0, tzinfo=dt.UTC)
+    t10 = t0 + dt.timedelta(seconds=10)
+    mock_charger.last_message_at = t0
+    mock_charger.session_id = 1
+    desc = WattpilotSensorEntityDescription(
+        key="last_message",
+        charger_key="last_message_at",
+        source=SOURCE_ATTRIBUTE,
+        device_class=SensorDeviceClass.TIMESTAMP,
+        write_throttle_seconds=LAST_MESSAGE_WRITE_INTERVAL,
+        extra_charger_attributes=("session_id",),
+    )
+    sensor = ChargerSensor(mock_hass, mock_config_entry, desc, mock_charger)
+    sensor.entity_id = "sensor.test_last_message"
+    sensor.async_write_ha_state = MagicMock()  # type: ignore[method-assign]
+
+    await _push(sensor, t0, 1000.0)
+    assert sensor.native_value == t0
+    assert sensor.async_write_ha_state.call_count == 1
+
+    # Push t10 inside the 30-second window -> throttled, native_value stays t0, trailing timer scheduled.
+    await _push(sensor, t10, 1010.0)
+    assert sensor.native_value == t0
+    assert sensor.async_write_ha_state.call_count == 1
+    assert sensor._trailing_write_unsub is not None

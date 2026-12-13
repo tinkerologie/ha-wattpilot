@@ -50,6 +50,7 @@ async def test_setup_and_unload(
     assert hass.states.async_entity_ids("sensor")
     mock_charger.on_property_change.assert_called_once()
     mock_charger.on_connection_change.assert_called_once()
+    mock_charger.on_message.assert_called_once()
     for service in (
         "set_next_trip",
         "set_charging_schedule",
@@ -64,6 +65,7 @@ async def test_setup_and_unload(
     mock_charger.disconnect.assert_awaited()
     mock_charger.on_property_change.return_value.assert_called_once()
     mock_charger.on_connection_change.return_value.assert_called_once()
+    mock_charger.on_message.return_value.assert_called_once()
     # Services are integration-wide and stay registered (action-setup rule).
     assert hass.services.has_service(DOMAIN, "set_next_trip")
 
@@ -771,3 +773,47 @@ async def test_reconnect_attribute_none_writes_unknown_without_stale_flash(
 
     assert hass.states.get("sensor.test_wattpilot_access_state").state == "unknown"
     assert transitions == ["unknown"]
+
+
+async def test_late_property_push_while_disconnected_keeps_unavailable(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    connect_charger: AsyncMock,
+    mock_charger: MagicMock,
+) -> None:
+    """A late property push after disconnect neither mutates coordinator data nor writes extra states."""
+    await _setup(hass, config_entry)
+    on_connection_change = mock_charger.on_connection_change.call_args.args[0]
+    on_property_change = mock_charger.on_property_change.call_args.args[0]
+
+    mock_charger.connected = False
+    mock_charger.properties_initialized = False
+    mock_charger.all_properties = {}
+    on_connection_change(False)
+
+    coordinator = config_entry.runtime_data.coordinator
+    assert coordinator.data == {}
+    assert coordinator.last_update_success is False
+    assert (
+        hass.states.get("number.test_wattpilot_max_charging_current").state
+        == STATE_UNAVAILABLE
+    )
+
+    events: list[str] = []
+    unsub = hass.bus.async_listen(
+        EVENT_STATE_CHANGED,
+        lambda event: events.append(event.data["entity_id"]),
+    )
+    try:
+        await on_property_change("amp", 16)
+        await hass.async_block_till_done()
+    finally:
+        unsub()
+
+    assert coordinator.data == {}
+    assert coordinator.last_update_success is False
+    assert (
+        hass.states.get("number.test_wattpilot_max_charging_current").state
+        == STATE_UNAVAILABLE
+    )
+    assert events == []
