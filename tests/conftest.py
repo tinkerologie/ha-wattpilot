@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import sys
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -229,7 +230,7 @@ def mock_charger() -> MagicMock:
     charger.on_connection_change = MagicMock(return_value=MagicMock())
     charger.on_message = MagicMock(return_value=MagicMock())
     charger.session_id = 1
-    charger.last_message_at = None
+    charger.last_message_at = dt.datetime(2026, 12, 13, 3, 0, 0, tzinfo=dt.UTC)
 
     return charger
 

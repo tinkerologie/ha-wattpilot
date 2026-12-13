@@ -8,9 +8,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 
-from custom_components.wattpilot.const import DOMAIN
+from custom_components.wattpilot.const import DOMAIN, LAST_MESSAGE_WRITE_INTERVAL
 from custom_components.wattpilot.descriptions import WattpilotSensorEntityDescription
 from custom_components.wattpilot.sensor import async_setup_entry
 from custom_components.wattpilot.types import WattpilotRuntimeData
@@ -96,6 +97,19 @@ class TestSensorDescriptions:
         assert phases is not None
         assert phases.source == "attribute"
         assert phases.icon == "mdi:sine-wave"
+
+    def test_last_message_sensor_description(self) -> None:
+        """Test last_message diagnostic timestamp sensor description."""
+        last_message = get_sensor_desc_by_key("last_message_at")
+        assert last_message is not None
+        assert last_message.key == "last_message"
+        assert last_message.translation_key == "last_message"
+        assert last_message.source == "attribute"
+        assert last_message.device_class == SensorDeviceClass.TIMESTAMP
+        assert last_message.entity_category == EntityCategory.DIAGNOSTIC
+        assert last_message.entity_registry_enabled_default is False
+        assert last_message.write_throttle_seconds == LAST_MESSAGE_WRITE_INTERVAL
+        assert last_message.extra_charger_attributes == ("session_id",)
 
 
 class TestSensorEntity:
@@ -702,3 +716,38 @@ class TestChargerSensor:
         await asyncio.gather(*tasks)
         tasks.clear()
         assert current_chip_sensor.native_value == "No Transaction"
+
+    @pytest.mark.asyncio
+    async def test_last_message_sensor_should_poll_false_and_timestamp_validation(
+        self,
+        hass: HomeAssistant,
+        mock_charger: MagicMock,
+        mock_config_entry_data: dict,
+        mock_coordinator: MagicMock,
+    ) -> None:
+        """last_message does not poll, returns aware datetimes, and exposes session_id."""
+        import datetime as dt
+
+        from custom_components.wattpilot.sensor import ChargerSensor
+
+        entry = self._make_entry(mock_config_entry_data, mock_charger, mock_coordinator)
+        desc = get_sensor_desc_by_key("last_message_at")
+        assert desc is not None
+        mock_charger.session_id = 4
+
+        sensor = ChargerSensor(hass, entry, desc, mock_charger)
+        assert sensor.should_poll is False
+        assert sensor.extra_state_attributes["session_id"] == 4
+
+        utc_ts = dt.datetime(2026, 12, 13, 3, 0, 0, tzinfo=dt.UTC)
+        validated = await sensor._async_update_validate_platform_state(utc_ts)
+        assert isinstance(validated, dt.datetime)
+        assert validated.tzinfo is not None
+        assert validated == utc_ts
+
+        naive_ts = utc_ts.replace(tzinfo=None)
+        validated_naive = await sensor._async_update_validate_platform_state(naive_ts)
+        assert isinstance(validated_naive, dt.datetime)
+        assert validated_naive.tzinfo is not None
+
+        assert await sensor._async_update_validate_platform_state(None) is None

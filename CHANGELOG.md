@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Charging permission binary sensor (`allow_charging`)**: Exposed the charger's charging permission property (`alw`) as a primary, enabled-by-default `binary_sensor` entity so automations can directly observe whether the Wattpilot permits the vehicle to draw power ([#276](https://github.com/tinkerologie/ha-wattpilot/issues/276)).
+- **Session liveness diagnostic sensor (`last_message`) and freshness documentation**: Added an opt-in, disabled-by-default diagnostic `TIMESTAMP` sensor (`last_message`) backed by `charger.last_message_at` with `session_id` in its extra state attributes. Steady-state writes are throttled to at most once every 30 seconds (`LAST_MESSAGE_WRITE_INTERVAL`) to avoid high-frequency recorder writes, while initial setup and session reconnects write immediately and disconnects immediately transition the entity to `unavailable`. Documented the push/delta session-liveness freshness model, Fronius Wattpilot 11 kW firmware `42.5` compatibility, and concurrent WebSocket caveats in `README.md` ([#278](https://github.com/tinkerologie/ha-wattpilot/issues/278)).
 
 ### Changed
 

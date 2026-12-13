@@ -245,6 +245,7 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
     _last_unavailable_reason: str | None = None
     _last_write: float | None = None
     _last_written_state: Any = _UNSET
+    _last_written_extra_attrs: dict[str, Any] | None = None
     _sync_pending: bool = False
 
     def __init__(
@@ -472,6 +473,7 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
 
         if not available:
             self._last_written_state = _UNSET
+            self._last_written_extra_attrs = None
             self._last_write = None
             if state is not None and not shown_available:
                 return
@@ -479,6 +481,8 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
             return
 
         if self._source == SOURCE_ATTRIBUTE:
+            if shown_available and self._is_write_throttled(time.monotonic()):
+                return
             self._schedule_sync_from_coordinator()
             return
 
@@ -535,10 +539,35 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
         """Return the description of the entity."""
         return self._attributes.get("description", None)
 
+    def _current_extra_charger_attributes(self) -> dict[str, Any]:
+        """Return current values of extra charger attributes declared on the description."""
+        desc = cast("WattpilotDescriptionMixin", self.entity_description)
+        if not desc.extra_charger_attributes:
+            return {}
+        return {
+            attr_name: getattr(self._charger, attr_name, None)
+            for attr_name in desc.extra_charger_attributes
+        }
+
+    def _is_write_throttled(self, now: float) -> bool:
+        """Return True when a write_throttle_seconds entity is inside its steady-state throttle window."""
+        desc = cast("WattpilotDescriptionMixin", self.entity_description)
+        write_throttle = desc.write_throttle_seconds
+        if write_throttle is None:
+            return False
+        if self._last_write is None or self._last_written_state in (_UNSET, None):
+            return False
+        if self._current_extra_charger_attributes() != self._last_written_extra_attrs:
+            return False
+        return now - self._last_write < write_throttle
+
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the state attributes of the entity."""
-        return self._attributes
+        extra_attrs = self._current_extra_charger_attributes()
+        if not extra_attrs:
+            return self._attributes
+        return {**self._attributes, **extra_attrs}
 
     @property
     def available(self) -> bool:
@@ -604,6 +633,9 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
     def should_poll(self) -> bool:
         """Return True if polling is needed."""
         if self._source == SOURCE_NONE:
+            return False
+        desc = cast("WattpilotDescriptionMixin", self.entity_description)
+        if desc.write_throttle_seconds is not None:
             return False
         if self._source == SOURCE_ATTRIBUTE:
             return True
@@ -754,17 +786,32 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
         setattr(self, self._state_attr, state)
         if not self.available:
             self._last_written_state = _UNSET
+            self._last_written_extra_attrs = None
             self._last_write = None
             self.async_write_ha_state()
             return
         now = time.monotonic()
-        if (
-            self._last_write is not None
-            and state == self._last_written_state
-            and now - self._last_write < ATTR_ONLY_WRITE_INTERVAL
-        ):
-            return
+        desc = cast("WattpilotDescriptionMixin", self.entity_description)
+        extra_attrs = self._current_extra_charger_attributes()
+        extra_attrs_changed = (
+            self._last_written_extra_attrs is not None
+            and extra_attrs != self._last_written_extra_attrs
+        )
+        write_throttle = desc.write_throttle_seconds
+        if self._last_write is not None and not extra_attrs_changed:
+            if write_throttle is not None:
+                if state == self._last_written_state or (
+                    self._last_written_state is not None
+                    and now - self._last_write < write_throttle
+                ):
+                    return
+            elif (
+                state == self._last_written_state
+                and now - self._last_write < ATTR_ONLY_WRITE_INTERVAL
+            ):
+                return
         self._last_written_state = state
+        self._last_written_extra_attrs = extra_attrs
         self._last_write = now
         self.async_write_ha_state()
 
