@@ -7,7 +7,7 @@ packages = ["custom_components/wattpilot"]
 
 [project]
 name = "ha-wattpilot"
-version = "2026.12.1"
+version = "2026.12.2"
 description = "Home Assistant integration for Fronius Wattpilot EV chargers"
 readme = "README.md"
 license = "Apache-2.0"
@@ -20,7 +20,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-    "wattpilot-api>=1.6.1",
+    "wattpilot-api>=1.7.0",
     "packaging>=26.3",
 ]
 

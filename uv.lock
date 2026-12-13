@@ -1133,7 +1133,7 @@ wheels = [
 
 [[package]]
 name = "ha-wattpilot"
-version = "2026.12.1"
+version = "2026.12.2"
 source = { editable = "." }
 dependencies = [
     { name = "packaging" },
@@ -1157,7 +1157,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "packaging", specifier = ">=26.3" },
-    { name = "wattpilot-api", specifier = ">=1.6.1" },
+    { name = "wattpilot-api", specifier = ">=1.7.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -2799,7 +2799,7 @@ wheels = [
 
 [[package]]
 name = "wattpilot-api"
-version = "1.6.1"
+version = "1.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiomqtt" },
@@ -2808,9 +2808,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/09/ef/be68898fd3f7ce0408bc2045c65294db7b5d20caaaa6162bf191a8569ed2/wattpilot_api-1.6.1.tar.gz", hash = "sha256:c0d5ae649e4836dab459a5e02d07bef183f9e8ab41444ba047373e885e5a9f0b", size = 48986, upload-time = "2026-11-27T04:09:10.461Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/42/a6/8755525678f117c9f1dfeac27f0a2bf91a0c1f4cede95a3dcf8d9583215e/wattpilot_api-1.7.0.tar.gz", hash = "sha256:cf4ba75356201f300fe93a79b2465089f90840ed50e152638ec7ea83cab5b848", size = 50404, upload-time = "2026-12-13T03:14:08.241Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/52/ac/eadb415375eadd427e70369a4718bd3966ffe66add22921bdb9f2a93115c/wattpilot_api-1.6.1-py3-none-any.whl", hash = "sha256:4efa66ed6468c8ff7e12303af4e9b7afd3204d889da292e9c1894e674ae9c47d", size = 54883, upload-time = "2026-11-27T04:09:08.884Z" },
+    { url = "https://files.pythonhosted.org/packages/a1/99/550f61ee8ce43dcdd7ee5412bcb8f9cf5cb0fa337cf922b1d60d525d8b6b/wattpilot_api-1.7.0-py3-none-any.whl", hash = "sha256:1d99397419ec3de688601491c338fb21e6c92bd1890bcf7ab7b47830d776c9db", size = 56268, upload-time = "2026-12-13T03:14:06.939Z" },
 ]
 
 [[package]]

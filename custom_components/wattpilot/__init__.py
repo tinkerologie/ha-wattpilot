@@ -79,6 +79,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: WattpilotConfigEntry) ->
         await async_property_update_handler(hass, entry, identifier, value)
 
     entry.async_on_unload(charger.on_property_change(_on_property_change))
+    entry.async_on_unload(
+        charger.on_connection_change(coordinator.async_handle_connection_change)
+    )
+    if callable(getattr(charger, "on_message", None)):
+        entry.async_on_unload(charger.on_message(coordinator.async_handle_message))
 
     try:
         await hass.config_entries.async_forward_entry_setups(entry, SUPPORTED_PLATFORMS)

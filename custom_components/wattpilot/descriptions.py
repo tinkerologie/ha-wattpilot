@@ -37,6 +37,8 @@ from homeassistant.const import (
     UnitOfTime,
 )
 
+from .const import LAST_MESSAGE_WRITE_INTERVAL
+
 # ---------------------------------------------------------------------------
 # Source type constants
 # ---------------------------------------------------------------------------
@@ -77,6 +79,10 @@ class WattpilotDescriptionMixin:
     description_text: str | None = None
     # Type to use when setting value: "bool", "int", "float", "string"
     set_type: str | None = None
+    # Minimum seconds between steady-state Home Assistant state writes (even if value changed)
+    write_throttle_seconds: float | None = None
+    # Additional charger attributes to expose in extra_state_attributes
+    extra_charger_attributes: tuple[str, ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -110,6 +116,16 @@ BINARY_SENSOR_DESCRIPTIONS: list[WattpilotBinarySensorEntityDescription] = [
         device_class=BinarySensorDeviceClass.BATTERY_CHARGING,
         on_values={2},
         description_text="Vehicle active charging status",
+    ),
+    WattpilotBinarySensorEntityDescription(
+        key="allow_charging",
+        charger_key="alw",
+        translation_key="allow_charging",
+        source=SOURCE_PROPERTY,
+        entity_registry_enabled_default=True,
+        device_class=None,
+        entity_category=None,
+        description_text="Whether the charger currently permits the vehicle to draw power",
     ),
 ]
 
@@ -160,6 +176,18 @@ SENSOR_DESCRIPTIONS: list[WattpilotSensorEntityDescription] = [
         translation_key="phases_in_use",
         icon="mdi:sine-wave",
         description_text="Number of phases currently in use for charging",
+    ),
+    WattpilotSensorEntityDescription(
+        key="last_message",
+        charger_key="last_message_at",
+        source=SOURCE_ATTRIBUTE,
+        translation_key="last_message",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        write_throttle_seconds=LAST_MESSAGE_WRITE_INTERVAL,
+        extra_charger_attributes=("session_id",),
+        description_text="Timestamp of the last WebSocket message received from the charger",
     ),
     # --- Namespace list sensors (ID chips/cards) ---
     *[

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import sys
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -167,6 +168,9 @@ def mock_coordinator(mock_hass: MagicMock, mock_charger: MagicMock) -> MagicMock
     coordinator.async_config_entry_first_refresh = AsyncMock()
     coordinator.async_set_updated_data = MagicMock()
     coordinator.async_handle_property_update = MagicMock()
+    coordinator.async_handle_connection_change = MagicMock()
+    coordinator.async_handle_message = MagicMock()
+    coordinator.async_add_message_listener = MagicMock(return_value=MagicMock())
     return coordinator
 
 
@@ -222,10 +226,13 @@ def mock_charger() -> MagicMock:
     charger._api_def_cache = None
     charger._get_api_def = MagicMock(return_value={})
 
-    # Mock on_property_change - returns an unsubscribe callable
+    # Mock on_property_change / on_connection_change / on_message - return unsubscribe callables
     _unsub = MagicMock()
     charger.on_property_change = MagicMock(return_value=_unsub)
+    charger.on_connection_change = MagicMock(return_value=MagicMock())
     charger.on_message = MagicMock(return_value=MagicMock())
+    charger.session_id = 1
+    charger.last_message_at = dt.datetime(2026, 12, 13, 3, 0, 0, tzinfo=dt.UTC)
 
     return charger
 

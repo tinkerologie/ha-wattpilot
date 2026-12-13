@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from packaging.version import InvalidVersion, Version
 
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
     from .types import WattpilotConfigEntry
 
 _LOGGER: Final = logging.getLogger(__name__)
+_UNSET: Final = object()
 
 
 @callback
@@ -240,9 +243,16 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
 
     _attr_has_entity_name = True
     _state_attr = "state"
+    _unknown_state: Any = None
+    _write_throttle_seconds: float | None = None
     _last_unavailable_reason: str | None = None
     _last_write: float | None = None
-    _last_written_state: Any = None
+    _last_written_state: Any = _UNSET
+    _last_written_extra_attrs: dict[str, Any] | None = None
+    _sync_pending: bool = False
+    _sync_generation: int = 0
+    _removed: bool = False
+    _trailing_write_unsub: CALLBACK_TYPE | None = None
 
     def __init__(
         self,
@@ -268,6 +278,7 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
             self._namespace_id = description.namespace_id
             self._default_state = description.default_state
             self._set_type = description.set_type
+            self._write_throttle_seconds = description.write_throttle_seconds
             self.entity_description = description  # type: ignore[assignment]
 
             self._entry = entry
@@ -376,6 +387,138 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
         """Platform specific init actions."""
 
     @callback
+    def _cancel_trailing_write(self) -> None:
+        """Cancel any scheduled trailing-edge throttle flush."""
+        if self._trailing_write_unsub is not None:
+            self._trailing_write_unsub()
+            self._trailing_write_unsub = None
+
+    @callback
+    def _schedule_trailing_write(self, remaining_seconds: float) -> None:
+        """Schedule a single trailing-edge sync when the throttle window expires."""
+        if self._removed or self._trailing_write_unsub is not None:
+            return
+        delay = max(0.0, remaining_seconds)
+        self._trailing_write_unsub = async_call_later(
+            self.hass,
+            delay,
+            self._handle_trailing_write_timer,
+        )
+
+    @callback
+    def _handle_trailing_write_timer(self, _now: Any) -> None:
+        """Flush the latest value once the write throttle window has elapsed."""
+        self._trailing_write_unsub = None
+        if self._removed or not self.available:
+            return
+        self._schedule_sync_from_coordinator()
+
+    @callback
+    def _handle_message_update(self) -> None:
+        """Handle a lightweight raw-message liveness notification from the coordinator."""
+        if self._removed or not self.available:
+            return
+        state = self.hass.states.get(self.entity_id) if self.entity_id else None
+        shown_available = state is not None and state.state != STATE_UNAVAILABLE
+        remaining = self._write_throttle_remaining(time.monotonic())
+        if shown_available and remaining is not None:
+            self._schedule_trailing_write(remaining)
+            return
+        self._cancel_trailing_write()
+        self._schedule_sync_from_coordinator()
+
+    @callback
+    def _schedule_sync_from_coordinator(self) -> None:
+        """Schedule one coalesced async sync from the latest coordinator snapshot."""
+        if self._removed or self._sync_pending:
+            return
+        self._sync_generation += 1
+        gen = self._sync_generation
+        self._sync_pending = True
+        coro = self._async_sync_from_coordinator(gen)
+        try:
+            self.hass.async_create_task(coro)
+        except Exception:
+            coro.close()
+            if gen == self._sync_generation:
+                self._sync_pending = False
+            raise
+
+    async def _async_get_fresh_property(self) -> Any:
+        """Return the latest raw property value from coordinator data or the charger."""
+        data = self.coordinator.data
+        if isinstance(data, Mapping) and self._identifier in data:
+            value = data[self._identifier]
+            if value is None and self._default_state is not None:
+                return self._default_state
+            return value
+        return await async_GetChargerProp(
+            self._charger, self._identifier, self._default_state
+        )
+
+    async def _async_sync_from_coordinator(self, generation: int | None = None) -> None:
+        """Synchronize entity state from the latest session snapshot before writing."""
+        gen = self._sync_generation if generation is None else generation
+        try:
+            if (
+                self._removed
+                or gen != self._sync_generation
+                or not self.enabled
+                or not self.available
+            ):
+                return
+            if self._source == SOURCE_NONE:
+                return
+            if self._source == SOURCE_ATTRIBUTE:
+                state = getattr(self._charger, self._identifier, self._default_state)
+            elif self._source == SOURCE_NAMESPACELIST:
+                raw_list = await self._async_get_fresh_property()
+                if self._removed or gen != self._sync_generation or not self.available:
+                    return
+                ns_idx = int(self._namespace_id)
+                if not isinstance(raw_list, (list, tuple)) or not (
+                    0 <= ns_idx < len(raw_list)
+                ):
+                    _LOGGER.error(
+                        "%s - %s: _async_sync_from_coordinator namespacelist index out of range: %s",
+                        self._charger_id,
+                        self._identifier,
+                        self._namespace_id,
+                    )
+                    return
+                state = await self._async_update_validate_property(raw_list[ns_idx])
+            elif self._source == SOURCE_PROPERTY:
+                raw_value = await self._async_get_fresh_property()
+                if self._removed or gen != self._sync_generation or not self.available:
+                    return
+                state = await self._async_update_validate_property(raw_value)
+            else:
+                return
+
+            if self._removed or gen != self._sync_generation or not self.available:
+                return
+
+            state = await self._async_update_validate_platform_state(state)
+            if self._removed or gen != self._sync_generation or not self.available:
+                return
+            if state is not None:
+                self._write_state(state)
+            else:
+                self._write_state(self._unknown_state)
+        except Exception as e:
+            _LOGGER.error(
+                "%s - %s: _async_sync_from_coordinator failed: %s (%s.%s)",
+                self._charger_id,
+                self._identifier,
+                str(e),
+                e.__class__.__module__,
+                type(e).__name__,
+            )
+        finally:
+            if gen == self._sync_generation:
+                self._sync_pending = False
+
+    @callback
     def _handle_coordinator_update(self) -> None:
         """
         Handle updated data from the coordinator.
@@ -383,14 +526,49 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
         Every pushed property notifies every entity. Property-backed entities get
         their own values through async_local_push, so here they only write state
         when their availability differs from what Home Assistant shows (#187).
+
+        On disconnect, every entity immediately writes unavailable and resets its
+        write-throttle cache. On recovery from unavailable, stateful entities
+        synchronize from the fresh session snapshot before writing state so
+        pre-disconnect values never flash (#277).
         """
-        if self._source == SOURCE_ATTRIBUTE:
-            self.hass.async_create_task(self.async_local_poll())
+        if self._removed:
             return
+        available = self.available
         state = self.hass.states.get(self.entity_id) if self.entity_id else None
         shown_available = state is not None and state.state != STATE_UNAVAILABLE
-        if state is not None and self.available == shown_available:
+
+        if not available:
+            self._cancel_trailing_write()
+            self._sync_generation += 1
+            self._sync_pending = False
+            self._last_written_state = _UNSET
+            self._last_written_extra_attrs = None
+            self._last_write = None
+            if state is not None and not shown_available:
+                return
+            super()._handle_coordinator_update()
             return
+
+        if self._source == SOURCE_ATTRIBUTE:
+            remaining = self._write_throttle_remaining(time.monotonic())
+            if shown_available and remaining is not None:
+                self._schedule_trailing_write(remaining)
+                return
+            self._cancel_trailing_write()
+            self._schedule_sync_from_coordinator()
+            return
+
+        if state is not None and shown_available:
+            return
+
+        if (
+            self._source in (SOURCE_PROPERTY, SOURCE_NAMESPACELIST)
+            and state is not None
+        ):
+            self._schedule_sync_from_coordinator()
+            return
+
         super()._handle_coordinator_update()
 
     async def async_added_to_hass(self) -> None:
@@ -401,10 +579,29 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
         stay "Unknown" until the charger pushes a property change event.
         """
         await super().async_added_to_hass()
+        self._removed = False
+
+        @callback
+        def _mark_removed() -> None:
+            self._removed = True
+            self._sync_generation += 1
+            self._sync_pending = False
+            self._cancel_trailing_write()
+
+        self.async_on_remove(_mark_removed)
+
         if self._init_failed or self._source == SOURCE_NONE:
             return
 
         if self._source == SOURCE_ATTRIBUTE:
+            if self._write_throttle_seconds is not None and callable(
+                getattr(self.coordinator, "async_add_message_listener", None)
+            ):
+                self.async_on_remove(
+                    self.coordinator.async_add_message_listener(
+                        self._handle_message_update
+                    )
+                )
             value = getattr(self._charger, self._identifier, None)
             if value is not None:
                 _LOGGER.debug(
@@ -434,10 +631,37 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
         """Return the description of the entity."""
         return self._attributes.get("description", None)
 
+    def _current_extra_charger_attributes(self) -> dict[str, Any]:
+        """Return current values of extra charger attributes declared on the description."""
+        desc = cast("WattpilotDescriptionMixin", self.entity_description)
+        if not desc.extra_charger_attributes:
+            return {}
+        return {
+            attr_name: getattr(self._charger, attr_name, None)
+            for attr_name in desc.extra_charger_attributes
+        }
+
+    def _write_throttle_remaining(self, now: float) -> float | None:
+        """Return remaining seconds inside a steady-state write throttle window, or None."""
+        write_throttle = self._write_throttle_seconds
+        if write_throttle is None:
+            return None
+        if self._last_write is None or self._last_written_state in (_UNSET, None):
+            return None
+        if self._current_extra_charger_attributes() != self._last_written_extra_attrs:
+            return None
+        elapsed = now - self._last_write
+        if elapsed < write_throttle:
+            return write_throttle - elapsed
+        return None
+
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the state attributes of the entity."""
-        return self._attributes
+        extra_attrs = self._current_extra_charger_attributes()
+        if not extra_attrs:
+            return self._attributes
+        return {**self._attributes, **extra_attrs}
 
     @property
     def available(self) -> bool:
@@ -503,6 +727,8 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
     def should_poll(self) -> bool:
         """Return True if polling is needed."""
         if self._source == SOURCE_NONE:
+            return False
+        if self._write_throttle_seconds is not None:
             return False
         if self._source == SOURCE_ATTRIBUTE:
             return True
@@ -650,15 +876,46 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
         validation already stores the new value in _attr_native_value before this
         method runs.
         """
-        setattr(self, self._state_attr, state)
-        now = time.monotonic()
-        if (
-            self._last_write is not None
-            and state == self._last_written_state
-            and now - self._last_write < ATTR_ONLY_WRITE_INTERVAL
-        ):
+        if self._removed:
+            self._cancel_trailing_write()
             return
+        if not self.available:
+            self._cancel_trailing_write()
+            self._last_written_state = _UNSET
+            self._last_written_extra_attrs = None
+            self._last_write = None
+            ha_state = self.hass.states.get(self.entity_id) if self.entity_id else None
+            if ha_state is None or ha_state.state != STATE_UNAVAILABLE:
+                self.async_write_ha_state()
+            return
+        now = time.monotonic()
+        extra_attrs = self._current_extra_charger_attributes()
+        extra_attrs_changed = (
+            self._last_written_extra_attrs is not None
+            and extra_attrs != self._last_written_extra_attrs
+        )
+        write_throttle = self._write_throttle_seconds
+        if self._last_write is not None and not extra_attrs_changed:
+            if write_throttle is not None:
+                if state == self._last_written_state:
+                    return
+                if (
+                    self._last_written_state is not None
+                    and now - self._last_write < write_throttle
+                ):
+                    self._schedule_trailing_write(
+                        write_throttle - (now - self._last_write)
+                    )
+                    return
+            elif (
+                state == self._last_written_state
+                and now - self._last_write < ATTR_ONLY_WRITE_INTERVAL
+            ):
+                return
+        self._cancel_trailing_write()
+        setattr(self, self._state_attr, state)
         self._last_written_state = state
+        self._last_written_extra_attrs = extra_attrs
         self._last_write = now
         self.async_write_ha_state()
 

@@ -126,8 +126,8 @@ Sections that depend on optional entities hide themselves. For example, _Chargin
 
 | Platform      | Examples                                                                                                                                                                                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sensor        | Car state, charging power (per-phase attributes), session energy, total energy, charging reason, phases in use, PV power, grid power, PV battery power and state of charge, cable current limit, temperature, Wi-Fi |
-| Binary sensor | Plug connected, charging                                                                                                                                                                                            |
+| Sensor        | Car state, charging power (per-phase attributes), session energy, total energy, charging reason, phases in use, PV power, grid power, PV battery power and state of charge, cable current limit, temperature, Wi-Fi, last message (diagnostic, disabled by default) |
+| Binary sensor | Plug connected, charging, allow charging                                                                                                                                                                                                                       |
 | Button        | Start charging, stop charging, force start, restart                                                                                                                                                                 |
 | Number        | Max charging current, start charging at (PV surplus), PV battery threshold, next trip energy, phase switch timing                                                                                                   |
 | Select        | Charging mode, phase switch mode, cable unlock, access control, charging schedule control modes (weekday, Saturday, Sunday)                                                                                          |
@@ -139,7 +139,17 @@ PV, grid and battery sensors only appear when the charger is linked to a Fronius
 
 ### How data is updated
 
-The charger keeps a websocket open to Home Assistant and pushes every property change. Entities update as soon as the charger reports a change; there is no polling interval. If the connection drops, the client reconnects automatically and entities show as unavailable in the meantime.
+The charger keeps a single WebSocket connection open to Home Assistant: on connect it sends a complete `fullStatus` snapshot, and after that it pushes `deltaStatus` updates containing only keys whose values changed. There is no polling interval.
+
+Because `deltaStatus` only emits changed keys, an unchanged property such as **Allow Charging** (`alw`) will not be re-sent while active telemetry such as **Charging Power** (`nrg`) continues updating about once per second. If the connection drops (or you call `wattpilot.disconnect_charger`), every Wattpilot entity immediately transitions to `unavailable`. When the client reconnects automatically (or via `wattpilot.reconnect_charger`), all entities synchronize from the new session's `fullStatus` snapshot before becoming available again, so pre-disconnect values never flash.
+
+For automations that need to verify data freshness before authorizing charging (for example, protecting a home battery from unintended discharge):
+
+1. Check that `allow_charging` and `charging_power` are available (not `unavailable` or `unknown`).
+2. Enable the opt-in diagnostic **Last Message** (`last_message`) timestamp sensor on the charger device page. It records the UTC timestamp of the latest WebSocket frame received from the charger and includes a `session_id` attribute that increments on each authenticated session.
+3. Verify that `last_message` is available and within your freshness window (for example, 90 seconds). To avoid flooding the Home Assistant recorder with ~1 Hz updates, `last_message` throttles steady-state writes to at most once every 30 seconds while writing immediately on initial setup, immediately on reconnect (with the new `session_id`), and flipping to `unavailable` immediately on disconnect.
+
+Because entity availability stays tied strictly to WebSocket session state (with no arbitrary silent-message timeout), quiet or cloud-connected chargers do not flap `unavailable`, while automations can enforce any custom freshness threshold using `last_message` and `session_id`.
 
 ## Actions
 
@@ -176,6 +186,8 @@ automation:
 ## Known limitations
 
 - The websocket API is reverse-engineered and can change with charger firmware updates.
+- **Firmware 42.5 compatibility**: Fronius Wattpilot 11 kW chargers running firmware `42.5` are compatible with this integration. The `websocket_clients` (`wccw`) diagnostic sensor is only exposed by firmware `<=40.7` and is automatically omitted on `42.5` devices.
+- **No on-demand read-only `fullStatus` refresh / concurrent WebSocket caveat**: The Wattpilot WebSocket protocol has no read-only command to re-request `fullStatus` on an open connection. Repeatedly opening a second concurrent WebSocket session just to poll `fullStatus` is not recommended on the Wattpilot's ESP32 hardware because of tight concurrent socket and memory limits, which can destabilize or drop the primary session. Use entity availability together with the `last_message` diagnostic sensor and `session_id` attribute instead.
 - The weekly schedule and the vehicle state of charge from the Wattpilot app are not available through this API.
 - PV, grid and battery values are the readings the inverter shares with the charger; they are not a replacement for the inverter integration.
 
