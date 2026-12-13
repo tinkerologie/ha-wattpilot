@@ -111,6 +111,16 @@ BINARY_SENSOR_DESCRIPTIONS: list[WattpilotBinarySensorEntityDescription] = [
         on_values={2},
         description_text="Vehicle active charging status",
     ),
+    WattpilotBinarySensorEntityDescription(
+        key="allow_charging",
+        charger_key="alw",
+        translation_key="allow_charging",
+        source=SOURCE_PROPERTY,
+        entity_registry_enabled_default=True,
+        device_class=None,
+        entity_category=None,
+        description_text="Whether the charger currently permits the vehicle to draw power",
+    ),
 ]
 
 

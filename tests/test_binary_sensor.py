@@ -17,6 +17,7 @@ from custom_components.wattpilot.binary_sensor import (
 from custom_components.wattpilot.const import DOMAIN
 from custom_components.wattpilot.descriptions import (
     BINARY_SENSOR_DESCRIPTIONS,
+    SOURCE_PROPERTY,
     WattpilotBinarySensorEntityDescription,
 )
 from custom_components.wattpilot.types import WattpilotRuntimeData
@@ -27,7 +28,7 @@ class TestBinarySensorDescriptions:
 
     def test_descriptions_exist(self) -> None:
         """Test that binary sensor descriptions are defined."""
-        assert len(BINARY_SENSOR_DESCRIPTIONS) == 2
+        assert len(BINARY_SENSOR_DESCRIPTIONS) == 3
 
     def test_all_descriptions_have_charger_key(self) -> None:
         """Test all binary sensor descriptions have charger_key."""
@@ -55,6 +56,22 @@ class TestBinarySensorDescriptions:
         assert desc.charger_key == "car"
         assert desc.device_class == BinarySensorDeviceClass.BATTERY_CHARGING
         assert desc.on_values == {2}
+
+    def test_allow_charging_description(self) -> None:
+        """Test allow_charging description properties."""
+        desc = next(
+            (d for d in BINARY_SENSOR_DESCRIPTIONS if d.key == "allow_charging"),
+            None,
+        )
+        assert desc is not None
+        assert desc.charger_key == "alw"
+        assert desc.translation_key == "allow_charging"
+        assert desc.source == SOURCE_PROPERTY
+        assert desc.entity_registry_enabled_default is True
+        assert desc.device_class is None
+        assert desc.entity_category is None
+        assert desc.on_values is None
+        assert desc.description_text
 
 
 class TestBinarySensorPlatformSetup:
@@ -117,6 +134,47 @@ class TestBinarySensorPlatformSetup:
             assert "car" in push_entities
             assert isinstance(push_entities["car"], list)
             assert len(push_entities["car"]) == 2
+            assert "alw" not in push_entities
+
+    @pytest.mark.asyncio
+    async def test_async_setup_entry_with_alw(
+        self,
+        hass: HomeAssistant,
+        mock_charger: MagicMock,
+        mock_coordinator: MagicMock,
+        mock_config_entry_data: dict,
+    ) -> None:
+        """Test binary sensor platform setup includes allow_charging when alw is present."""
+        mock_charger.all_properties["alw"] = True
+        entry = ConfigEntry(
+            version=1,
+            minor_version=0,
+            domain=DOMAIN,
+            title="Test Wattpilot",
+            data=mock_config_entry_data,
+            source="user",
+            unique_id="12345678",
+            discovery_keys={},
+            options={},
+            subentries_data={},
+        )
+
+        push_entities: dict[str, Any] = {}
+        runtime_data = WattpilotRuntimeData(
+            charger=mock_charger,
+            coordinator=mock_coordinator,
+            push_entities=push_entities,
+            params=mock_config_entry_data,
+        )
+        entry.runtime_data = runtime_data
+
+        async_add_entities = MagicMock()
+
+        await async_setup_entry(hass, entry, async_add_entities)
+        assert async_add_entities.called
+        added_entities = async_add_entities.call_args[0][0]
+        assert len(added_entities) == 3
+        assert "alw" in push_entities
 
     @pytest.mark.asyncio
     async def test_async_setup_entry_with_existing_list(
