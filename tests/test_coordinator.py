@@ -142,6 +142,31 @@ class TestWattpilotCoordinator:
         assert coordinator.data["new_prop"] == "new_value"
         coordinator.async_update_listeners.assert_called_once()
 
+    def test_handle_connection_change_disconnect_and_reconnect(
+        self, coordinator: Any, mock_charger: MagicMock
+    ) -> None:
+        """Connection transitions clear data on disconnect and reload snapshot on reconnect."""
+        coordinator.async_handle_connection_change(False)
+
+        assert coordinator.data == {}
+        assert coordinator.last_update_success is False
+        coordinator.async_update_listeners.assert_called_once()
+
+        coordinator.async_update_listeners.reset_mock()
+        mock_charger.all_properties = {"amp": 12, "alw": False}
+        coordinator.async_handle_connection_change(True)
+
+        assert coordinator.data == {"amp": 12, "alw": False}
+        coordinator.async_set_updated_data.assert_called_once_with(
+            {"amp": 12, "alw": False}
+        )
+
+        # Non-mapping all_properties falls back to empty dict cleanly.
+        coordinator.async_set_updated_data.reset_mock()
+        mock_charger.all_properties = None
+        coordinator.async_handle_connection_change(True)
+        coordinator.async_set_updated_data.assert_called_once_with({})
+
 
 class TestCoordinatorDataFlow:
     """Test data flow through the coordinator."""

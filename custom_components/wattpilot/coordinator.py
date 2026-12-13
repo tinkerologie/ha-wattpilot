@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
@@ -98,6 +99,29 @@ class WattpilotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # Mark update success and notify listeners via coordinator helper
         self.async_set_updated_data(updated_data)
+
+    @callback
+    def async_handle_connection_change(self, connected: bool) -> None:
+        """Handle WebSocket connection-state transitions from the charger."""
+        if not connected:
+            _LOGGER.debug(
+                "Charger %s (%s) disconnected; invalidating coordinator data",
+                self.charger_name,
+                self.charger_serial,
+            )
+            self.data = {}
+            self.last_update_success = False
+            self.async_update_listeners()
+            return
+
+        _LOGGER.debug(
+            "Charger %s (%s) connected; refreshing coordinator data from session snapshot",
+            self.charger_name,
+            self.charger_serial,
+        )
+        all_props = getattr(self.charger, "all_properties", None)
+        fresh_data = dict(all_props) if isinstance(all_props, Mapping) else {}
+        self.async_set_updated_data(fresh_data)
 
     async def _async_update_data(self) -> dict[str, Any]:
         """
