@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated `wattpilot-api` requirement to `>=1.7.0` (adds disconnect state invalidation and `on_connection_change` lifecycle callbacks) ([#277](https://github.com/tinkerologie/ha-wattpilot/issues/277)).
+
+### Fixed
+
+- **Immediate `unavailable` on disconnect and stale-free reconnect**: subscribe `WattpilotCoordinator` to `charger.on_connection_change` (cleaned up on unload) so unexpected WebSocket drops and `wattpilot.disconnect_charger` immediately invalidate coordinator data and mark every Wattpilot entity `unavailable`. On reconnect (`on_connection_change(True)` or `wattpilot.reconnect_charger`), stateful entities reset their unchanged-value write throttle and synchronize from the fresh session snapshot before writing Home Assistant state, preventing pre-disconnect values from briefly flashing ([#277](https://github.com/tinkerologie/ha-wattpilot/issues/277)).
+
 ## [2026.12.1] - 2026-12-13
 
 ### Changed

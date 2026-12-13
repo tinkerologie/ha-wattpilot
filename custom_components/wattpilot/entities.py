@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     from .types import WattpilotConfigEntry
 
 _LOGGER: Final = logging.getLogger(__name__)
+_UNSET: Final = object()
 
 
 @callback
@@ -242,7 +244,8 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
     _state_attr = "state"
     _last_unavailable_reason: str | None = None
     _last_write: float | None = None
-    _last_written_state: Any = None
+    _last_written_state: Any = _UNSET
+    _sync_pending: bool = False
 
     def __init__(
         self,
@@ -376,6 +379,80 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
         """Platform specific init actions."""
 
     @callback
+    def _schedule_sync_from_coordinator(self) -> None:
+        """Schedule one coalesced async sync from the latest coordinator snapshot."""
+        if self._sync_pending:
+            return
+        self._sync_pending = True
+        try:
+            self.hass.async_create_task(self._async_sync_from_coordinator())
+        except Exception:
+            self._sync_pending = False
+            raise
+
+    async def _async_get_fresh_property(self) -> Any:
+        """Return the latest raw property value from coordinator data or the charger."""
+        data = self.coordinator.data
+        if isinstance(data, Mapping) and self._identifier in data:
+            value = data[self._identifier]
+            if value is None and self._default_state is not None:
+                return self._default_state
+            return value
+        return await async_GetChargerProp(
+            self._charger, self._identifier, self._default_state
+        )
+
+    async def _async_sync_from_coordinator(self) -> None:
+        """Synchronize entity state from the latest session snapshot before writing."""
+        self._sync_pending = False
+        if not self.enabled or not self.available:
+            return
+        try:
+            if self._source == SOURCE_NONE:
+                return
+            if self._source == SOURCE_ATTRIBUTE:
+                state = getattr(self._charger, self._identifier, self._default_state)
+            elif self._source == SOURCE_NAMESPACELIST:
+                raw_list = await self._async_get_fresh_property()
+                ns_idx = int(self._namespace_id)
+                if not isinstance(raw_list, (list, tuple)) or not (
+                    0 <= ns_idx < len(raw_list)
+                ):
+                    _LOGGER.error(
+                        "%s - %s: _async_sync_from_coordinator namespacelist index out of range: %s",
+                        self._charger_id,
+                        self._identifier,
+                        self._namespace_id,
+                    )
+                    return
+                state = await self._async_update_validate_property(raw_list[ns_idx])
+            elif self._source == SOURCE_PROPERTY:
+                raw_value = await self._async_get_fresh_property()
+                state = await self._async_update_validate_property(raw_value)
+            else:
+                return
+
+            state = await self._async_update_validate_platform_state(state)
+            if not self.available:
+                return
+            if state is not None:
+                self._write_state(state)
+            else:
+                unknown_state: Any = (
+                    STATE_UNKNOWN if self._state_attr == "_internal_state" else None
+                )
+                self._write_state(unknown_state)
+        except Exception as e:
+            _LOGGER.error(
+                "%s - %s: _async_sync_from_coordinator failed: %s (%s.%s)",
+                self._charger_id,
+                self._identifier,
+                str(e),
+                e.__class__.__module__,
+                type(e).__name__,
+            )
+
+    @callback
     def _handle_coordinator_update(self) -> None:
         """
         Handle updated data from the coordinator.
@@ -383,14 +460,38 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
         Every pushed property notifies every entity. Property-backed entities get
         their own values through async_local_push, so here they only write state
         when their availability differs from what Home Assistant shows (#187).
+
+        On disconnect, every entity immediately writes unavailable and resets its
+        write-throttle cache. On recovery from unavailable, stateful entities
+        synchronize from the fresh session snapshot before writing state so
+        pre-disconnect values never flash (#277).
         """
-        if self._source == SOURCE_ATTRIBUTE:
-            self.hass.async_create_task(self.async_local_poll())
-            return
+        available = self.available
         state = self.hass.states.get(self.entity_id) if self.entity_id else None
         shown_available = state is not None and state.state != STATE_UNAVAILABLE
-        if state is not None and self.available == shown_available:
+
+        if not available:
+            self._last_written_state = _UNSET
+            self._last_write = None
+            if state is not None and not shown_available:
+                return
+            super()._handle_coordinator_update()
             return
+
+        if self._source == SOURCE_ATTRIBUTE:
+            self._schedule_sync_from_coordinator()
+            return
+
+        if state is not None and shown_available:
+            return
+
+        if (
+            self._source in (SOURCE_PROPERTY, SOURCE_NAMESPACELIST)
+            and state is not None
+        ):
+            self._schedule_sync_from_coordinator()
+            return
+
         super()._handle_coordinator_update()
 
     async def async_added_to_hass(self) -> None:
@@ -651,6 +752,11 @@ class ChargerPlatformEntity(CoordinatorEntity["WattpilotCoordinator"]):
         method runs.
         """
         setattr(self, self._state_attr, state)
+        if not self.available:
+            self._last_written_state = _UNSET
+            self._last_write = None
+            self.async_write_ha_state()
+            return
         now = time.monotonic()
         if (
             self._last_write is not None

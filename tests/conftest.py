@@ -167,6 +167,7 @@ def mock_coordinator(mock_hass: MagicMock, mock_charger: MagicMock) -> MagicMock
     coordinator.async_config_entry_first_refresh = AsyncMock()
     coordinator.async_set_updated_data = MagicMock()
     coordinator.async_handle_property_update = MagicMock()
+    coordinator.async_handle_connection_change = MagicMock()
     return coordinator
 
 
@@ -222,10 +223,13 @@ def mock_charger() -> MagicMock:
     charger._api_def_cache = None
     charger._get_api_def = MagicMock(return_value={})
 
-    # Mock on_property_change - returns an unsubscribe callable
+    # Mock on_property_change / on_connection_change - return unsubscribe callables
     _unsub = MagicMock()
     charger.on_property_change = MagicMock(return_value=_unsub)
+    charger.on_connection_change = MagicMock(return_value=MagicMock())
     charger.on_message = MagicMock(return_value=MagicMock())
+    charger.session_id = 1
+    charger.last_message_at = None
 
     return charger
 

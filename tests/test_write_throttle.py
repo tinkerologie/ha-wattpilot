@@ -100,3 +100,30 @@ async def test_sensor_value_change_not_throttled(
     await _push(sensor, 1600.0, 1003.0)
     assert sensor.async_write_ha_state.call_count == 3
     assert sensor.native_value == 1600.0
+
+
+@pytest.mark.asyncio
+async def test_disconnect_resets_throttle_for_reconnect_with_same_value(
+    mock_hass: HomeAssistant, mock_config_entry: Any, mock_charger: MagicMock
+) -> None:
+    """After becoming unavailable, an unchanged value writes immediately on reconnect."""
+    entity = _entity(mock_hass, mock_config_entry, mock_charger)
+    entity.entity_id = "sensor.test"
+    mock_hass.states.get = MagicMock(return_value=MagicMock(state="a"))
+
+    await _push(entity, "a", 1000.0)
+    assert entity.async_write_ha_state.call_count == 1
+
+    # Simulate disconnect -> coordinator update writes unavailable and clears throttle cache.
+    mock_charger.connected = False
+    entity._handle_coordinator_update()
+    assert entity.async_write_ha_state.call_count == 2
+
+    # A late push arriving while disconnected must not re-populate the throttle cache.
+    await _push(entity, "a", 1002.0)
+    assert entity.async_write_ha_state.call_count == 3
+
+    # Reconnect within ATTR_ONLY_WRITE_INTERVAL with the exact same value "a".
+    mock_charger.connected = True
+    await _push(entity, "a", 1005.0)
+    assert entity.async_write_ha_state.call_count == 4
