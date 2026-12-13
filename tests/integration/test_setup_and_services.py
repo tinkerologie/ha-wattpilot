@@ -512,6 +512,7 @@ async def test_disconnect_and_reconnect_services_no_stale_flash(
 ) -> None:
     """disconnect_charger flips all entities unavailable; reconnect_charger restores fresh values without stale flash."""
     # Start in an active charging session with known pre-disconnect values.
+    mock_charger.all_properties["alw"] = True
     mock_charger.all_properties["car"] = 2
     mock_charger.all_properties["fre"] = True
     mock_charger.all_properties["amp"] = 6
@@ -527,6 +528,7 @@ async def test_disconnect_and_reconnect_services_no_stale_flash(
     on_connection_change = mock_charger.on_connection_change.call_args.args[0]
 
     assert hass.states.get("sensor.test_wattpilot_charging_power").state == "3450.0"
+    assert hass.states.get("binary_sensor.test_wattpilot_allow_charging").state == "on"
     assert hass.states.get("binary_sensor.test_wattpilot_charging").state == "on"
     assert hass.states.get("binary_sensor.test_wattpilot_plug_connected").state == "on"
     assert hass.states.get("switch.test_wattpilot_remain_in_eco_mode").state == "on"
@@ -536,6 +538,7 @@ async def test_disconnect_and_reconnect_services_no_stale_flash(
     # Build fresh post-reconnect snapshot where several values changed while offline,
     # while amp remains unchanged (6) to verify ATTR_ONLY_WRITE_INTERVAL does not block recovery.
     reconnected_props = dict(mock_charger.all_properties)
+    reconnected_props["alw"] = False
     reconnected_props["car"] = 1
     reconnected_props["fre"] = False
     reconnected_props["amp"] = 6
@@ -605,6 +608,7 @@ async def test_disconnect_and_reconnect_services_no_stale_flash(
         )
 
     assert hass.states.get("sensor.test_wattpilot_charging_power").state == "0.0"
+    assert hass.states.get("binary_sensor.test_wattpilot_allow_charging").state == "off"
     assert hass.states.get("binary_sensor.test_wattpilot_charging").state == "off"
     assert hass.states.get("binary_sensor.test_wattpilot_plug_connected").state == "off"
     assert hass.states.get("switch.test_wattpilot_remain_in_eco_mode").state == "off"
@@ -613,6 +617,7 @@ async def test_disconnect_and_reconnect_services_no_stale_flash(
 
     # 3. Stale pre-disconnect values must NEVER appear even transiently.
     assert transitions["sensor.test_wattpilot_charging_power"] == ["0.0"]
+    assert transitions["binary_sensor.test_wattpilot_allow_charging"] == ["off"]
     assert transitions["binary_sensor.test_wattpilot_charging"] == ["off"]
     assert transitions["binary_sensor.test_wattpilot_plug_connected"] == ["off"]
     assert transitions["switch.test_wattpilot_remain_in_eco_mode"] == ["off"]
@@ -655,6 +660,7 @@ async def test_auto_reconnect_with_concurrent_property_pushes_no_stale_flash(
 
     # Disconnect
     reconnected_props = dict(mock_charger.all_properties)
+    reconnected_props["alw"] = False
     reconnected_props["car"] = 1
     reconnected_nrg = list(mock_charger.all_properties["nrg"])
     reconnected_nrg[11] = 1100.0
@@ -712,9 +718,11 @@ async def test_auto_reconnect_with_concurrent_property_pushes_no_stale_flash(
 
     assert hass.states.get("sensor.test_wattpilot_charging_power").state == "1100.0"
     assert hass.states.get(chip_entity.entity_id).state == "950"
+    assert hass.states.get("binary_sensor.test_wattpilot_allow_charging").state == "off"
     assert hass.states.get("binary_sensor.test_wattpilot_charging").state == "off"
     assert transitions["sensor.test_wattpilot_charging_power"] == ["1100.0"]
     assert transitions[chip_entity.entity_id] == ["950"]
+    assert transitions["binary_sensor.test_wattpilot_allow_charging"] == ["off"]
     assert transitions["binary_sensor.test_wattpilot_charging"] == ["off"]
 
 
