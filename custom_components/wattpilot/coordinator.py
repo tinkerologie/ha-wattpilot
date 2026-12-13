@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
@@ -44,6 +44,8 @@ class WattpilotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.charger = charger
         self._failed_update_count = 0
         self._max_failed_updates = 3
+        self._unavailable_logged = False
+        self._message_listeners: set[Callable[[], None]] = set()
 
         # Get charger identifiers for logging
         self.charger_name = getattr(charger, "name", "Unknown")
@@ -87,12 +89,42 @@ class WattpilotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         super().async_set_updated_data(data)
 
     @callback
+    def async_add_message_listener(
+        self, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        """Register a lightweight listener invoked on any incoming WebSocket message."""
+        self._message_listeners.add(listener)
+
+        @callback
+        def _remove() -> None:
+            self._message_listeners.discard(listener)
+
+        return _remove
+
+    @callback
+    def async_handle_message(self, _message: Mapping[str, Any] | None = None) -> None:
+        """Notify lightweight liveness listeners when any WebSocket frame arrives."""
+        if not self.available or not self._message_listeners:
+            return
+        for listener in tuple(self._message_listeners):
+            listener()
+
+    @callback
     def async_handle_property_update(self, identifier: str, value: Any) -> None:
         """
         Handle a property update from the charger.
 
         This is called when the WebSocket receives a property update.
         """
+        if not self.available:
+            _LOGGER.debug(
+                "Ignoring property update %s for %s (%s) while unavailable",
+                identifier,
+                self.charger_name,
+                self.charger_serial,
+            )
+            return
+
         current_data: dict[str, Any] = self.data or {}
         updated_data = dict(current_data)
         updated_data[identifier] = value
@@ -104,21 +136,37 @@ class WattpilotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def async_handle_connection_change(self, connected: bool) -> None:
         """Handle WebSocket connection-state transitions from the charger."""
         if not connected:
-            _LOGGER.debug(
-                "Charger %s (%s) disconnected; invalidating coordinator data",
-                self.charger_name,
-                self.charger_serial,
-            )
+            if not self._unavailable_logged:
+                _LOGGER.warning(
+                    "Charger %s (%s) disconnected",
+                    self.charger_name,
+                    self.charger_serial,
+                )
+                self._unavailable_logged = True
+            else:
+                _LOGGER.debug(
+                    "Charger %s (%s) disconnected; invalidating coordinator data",
+                    self.charger_name,
+                    self.charger_serial,
+                )
             self.data = {}
             self.last_update_success = False
             self.async_update_listeners()
             return
 
-        _LOGGER.debug(
-            "Charger %s (%s) connected; refreshing coordinator data from session snapshot",
-            self.charger_name,
-            self.charger_serial,
-        )
+        if self._unavailable_logged:
+            _LOGGER.info(
+                "Charger %s (%s) reconnected",
+                self.charger_name,
+                self.charger_serial,
+            )
+            self._unavailable_logged = False
+        else:
+            _LOGGER.debug(
+                "Charger %s (%s) connected; refreshing coordinator data from session snapshot",
+                self.charger_name,
+                self.charger_serial,
+            )
         all_props = getattr(self.charger, "all_properties", None)
         fresh_data = dict(all_props) if isinstance(all_props, Mapping) else {}
         self.async_set_updated_data(fresh_data)

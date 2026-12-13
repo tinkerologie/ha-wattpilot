@@ -220,3 +220,19 @@ class TestEntityDescriptions:
                     duplicates.append(key)
                 seen.add(key)
             assert not duplicates, f"Duplicate keys in {name}: {duplicates}"
+
+    def test_german_translations_and_icons_include_liveness_entities(self) -> None:
+        """German translations and icons.json cover allow_charging and last_message."""
+        import json
+        from pathlib import Path
+
+        base = Path(__file__).parent.parent / "custom_components/wattpilot"
+        de = json.loads((base / "translations/de.json").read_text(encoding="utf-8"))
+        icons = json.loads((base / "icons.json").read_text(encoding="utf-8"))
+
+        assert (
+            de["entity"]["binary_sensor"]["allow_charging"]["name"] == "Laden erlaubt"
+        )
+        assert de["entity"]["sensor"]["last_message"]["name"] == "Letzte Nachricht"
+        assert "default" in icons["entity"]["binary_sensor"]["allow_charging"]
+        assert "default" in icons["entity"]["sensor"]["last_message"]

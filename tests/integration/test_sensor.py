@@ -360,3 +360,126 @@ async def test_last_message_unchanged_timestamp_after_window_does_not_delay_next
     state = hass.states.get(entity_id)
     assert state is not None
     assert dt_util.parse_datetime(state.state) == t31
+
+
+async def test_last_message_updates_on_non_property_websocket_frames(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    connect_charger: AsyncMock,
+    mock_charger: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Non-property WebSocket frames (on_message) update last_message once the 30s window elapses."""
+    t0 = dt.datetime(2026, 12, 13, 3, 0, 0, tzinfo=dt.UTC)
+    mock_charger.last_message_at = t0
+    mock_charger.session_id = 1
+
+    entity_id = await _enable_last_message(hass, config_entry, freezer, t0)
+    on_message = mock_charger.on_message.call_args.args[0]
+
+    # Inside the 30s window: raw non-property frame does not write immediately.
+    t10 = t0 + dt.timedelta(seconds=10)
+    freezer.move_to(t10)
+    mock_charger.last_message_at = t10
+    on_message({"type": "pong"})
+    await hass.async_block_till_done()
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert dt_util.parse_datetime(state.state) == t0
+
+    # At 30s elapsed: a raw non-property frame updates last_message without any property change.
+    t30 = t0 + dt.timedelta(seconds=30)
+    freezer.move_to(t30)
+    mock_charger.last_message_at = t30
+    on_message({"type": "pong"})
+    await hass.async_block_till_done()
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert dt_util.parse_datetime(state.state) == t30
+    assert state.attributes["session_id"] == 1
+
+
+async def test_last_message_trailing_edge_flush_and_disconnect_cancels_timer(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    connect_charger: AsyncMock,
+    mock_charger: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A throttled message flushes at window expiry without another frame; disconnect cancels pending flush."""
+    t0 = dt.datetime(2026, 12, 13, 3, 0, 0, tzinfo=dt.UTC)
+    mock_charger.last_message_at = t0
+    mock_charger.session_id = 1
+
+    entity_id = await _enable_last_message(hass, config_entry, freezer, t0)
+    on_message = mock_charger.on_message.call_args.args[0]
+    on_connection_change = mock_charger.on_connection_change.call_args.args[0]
+
+    # Burst ends at t0 + 25s inside the 30s window; no further frames arrive.
+    t25 = t0 + dt.timedelta(seconds=25)
+    freezer.move_to(t25)
+    mock_charger.last_message_at = t25
+    on_message({"type": "pong"})
+    await hass.async_block_till_done()
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert dt_util.parse_datetime(state.state) == t0
+
+    # At t0 + 30s, the trailing-edge timer fires automatically and writes t25.
+    t30 = t0 + dt.timedelta(seconds=30)
+    freezer.move_to(t30)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert dt_util.parse_datetime(state.state) == t25
+
+    # Next message arrives inside the new 30s window (t30..t60), scheduling a trailing timer at t60.
+    t40 = t0 + dt.timedelta(seconds=40)
+    freezer.move_to(t40)
+    mock_charger.last_message_at = t40
+    on_message({"type": "pong"})
+    await hass.async_block_till_done()
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert dt_util.parse_datetime(state.state) == t25
+
+    # Disconnect at t50 before the trailing timer fires: timer must cancel cleanly.
+    t50 = t0 + dt.timedelta(seconds=50)
+    freezer.move_to(t50)
+    mock_charger.connected = False
+    mock_charger.properties_initialized = False
+    mock_charger.all_properties = {}
+    on_connection_change(False)
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == STATE_UNAVAILABLE
+
+    events: list[str] = []
+    unsub = hass.bus.async_listen(
+        EVENT_STATE_CHANGED,
+        lambda event: (
+            events.append(event.data["new_state"].state)
+            if event.data["entity_id"] == entity_id
+            and event.data.get("new_state") is not None
+            else None
+        ),
+    )
+    try:
+        t65 = t0 + dt.timedelta(seconds=65)
+        freezer.move_to(t65)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    finally:
+        unsub()
+
+    assert events == []
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == STATE_UNAVAILABLE

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
@@ -166,6 +167,87 @@ class TestWattpilotCoordinator:
         mock_charger.all_properties = None
         coordinator.async_handle_connection_change(True)
         coordinator.async_set_updated_data.assert_called_once_with({})
+
+    def test_handle_property_update_ignored_when_disconnected(
+        self, coordinator: Any, mock_charger: MagicMock
+    ) -> None:
+        """Late property pushes after disconnect must not mutate data or flip success."""
+        mock_charger.connected = False
+        coordinator.async_handle_connection_change(False)
+        coordinator.async_set_updated_data.reset_mock()
+        coordinator.async_update_listeners.reset_mock()
+
+        coordinator.async_handle_property_update("amp", 16)
+
+        assert coordinator.data == {}
+        assert coordinator.last_update_success is False
+        coordinator.async_set_updated_data.assert_not_called()
+        coordinator.async_update_listeners.assert_not_called()
+
+    def test_handle_property_update_ignored_during_partial_fullstatus(
+        self, coordinator: Any, mock_charger: MagicMock
+    ) -> None:
+        """Partial fullStatus pushes before properties_initialized stay ignored."""
+        mock_charger.connected = True
+        mock_charger.properties_initialized = False
+        coordinator.data = {}
+        coordinator.last_update_success = False
+        coordinator.async_set_updated_data.reset_mock()
+        coordinator.async_update_listeners.reset_mock()
+
+        coordinator.async_handle_property_update("amp", 16)
+
+        assert coordinator.data == {}
+        assert coordinator.last_update_success is False
+        coordinator.async_set_updated_data.assert_not_called()
+        coordinator.async_update_listeners.assert_not_called()
+
+    def test_connection_change_logs_warning_once_and_info_on_recovery(
+        self,
+        coordinator: Any,
+        mock_charger: MagicMock,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Disconnect logs WARNING once and reconnect logs INFO once on recovery."""
+        caplog.set_level(logging.INFO, logger="custom_components.wattpilot.coordinator")
+
+        # Initial connected notification without prior disconnect does not log INFO.
+        coordinator.async_handle_connection_change(True)
+        assert not caplog.records
+
+        # Repeated disconnects log WARNING only once.
+        coordinator.async_handle_connection_change(False)
+        coordinator.async_handle_connection_change(False)
+        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        assert "disconnected" in warnings[0].getMessage()
+
+        # Recovery logs INFO once; subsequent connected notifications do not repeat it.
+        coordinator.async_handle_connection_change(True)
+        coordinator.async_handle_connection_change(True)
+        infos = [r for r in caplog.records if r.levelno == logging.INFO]
+        assert len(infos) == 1
+        assert "reconnected" in infos[0].getMessage()
+
+    def test_message_listeners_notify_when_available_and_unsubscribe(
+        self, coordinator: Any, mock_charger: MagicMock
+    ) -> None:
+        """Message liveness listeners run only while available and unsubscribe cleanly."""
+        listener = MagicMock()
+        unsub = coordinator.async_add_message_listener(listener)
+
+        coordinator.async_handle_message({"type": "pong"})
+        assert listener.call_count == 1
+
+        mock_charger.connected = False
+        coordinator.async_handle_message({"type": "pong"})
+        assert listener.call_count == 1
+
+        mock_charger.connected = True
+        unsub()
+        unsub()  # Idempotent
+        coordinator.async_handle_message({"type": "pong"})
+        assert listener.call_count == 1
 
 
 class TestCoordinatorDataFlow:

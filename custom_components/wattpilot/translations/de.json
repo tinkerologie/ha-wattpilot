@@ -182,6 +182,11 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "allow_charging": {
+        "name": "Laden erlaubt"
+      }
+    },
     "sensor": {
       "access_state": {
         "name": "Zugriffsstatus"
@@ -269,6 +274,9 @@
       },
       "cable_current_limit": {
         "name": "Kabel-Stromgrenze"
+      },
+      "last_message": {
+        "name": "Letzte Nachricht"
       }
     },
     "switch": {

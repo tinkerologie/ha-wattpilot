@@ -75,6 +75,7 @@ class ChargerSwitch(ChargerPlatformEntity, SwitchEntity):
     """Switch class for Fronius Wattpilot integration."""
 
     _state_attr = "_internal_state"
+    _unknown_state: Any = STATE_UNKNOWN
     entity_description: WattpilotSwitchEntityDescription
 
     def _init_platform_specific(self) -> None:

@@ -1,5 +1,13 @@
 {
   "entity": {
+    "binary_sensor": {
+      "allow_charging": {
+        "default": "mdi:lightning-bolt-outline",
+        "state": {
+          "on": "mdi:lightning-bolt"
+        }
+      }
+    },
     "button": {
       "authenticate": {
         "default": "mdi:credit-card-wireless-outline"
@@ -126,6 +134,9 @@
       },
       "inverter": {
         "default": "mdi:solar-power"
+      },
+      "last_message": {
+        "default": "mdi:clock-check-outline"
       },
       "local_time": {
         "default": "mdi:clock-outline"

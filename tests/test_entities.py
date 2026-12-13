@@ -1348,6 +1348,227 @@ class TestChargerPlatformEntity:
             await entity._async_sync_from_coordinator()
         entity.async_write_ha_state.assert_not_called()
 
+    def test_schedule_sync_closes_coro_on_error_and_skips_when_removed(
+        self,
+        mock_hass: HomeAssistant,
+        mock_config_entry: Any,
+        mock_charger: MagicMock,
+    ) -> None:
+        """Failed task scheduling closes the coroutine cleanly; removed entities skip sync."""
+        mock_charger.all_properties = {"test_prop": "val"}
+        desc = WattpilotSensorEntityDescription(
+            key="test",
+            charger_key="test_prop",
+            name="Test",
+            source=SOURCE_PROPERTY,
+        )
+        entity = ChargerPlatformEntity(mock_hass, mock_config_entry, desc, mock_charger)
+
+        captured: list[Any] = []
+
+        def _fail_create_task(coro: Any) -> None:
+            captured.append(coro)
+            raise RuntimeError("loop closed")
+
+        mock_hass.async_create_task = MagicMock(side_effect=_fail_create_task)
+        with pytest.raises(RuntimeError, match="loop closed"):
+            entity._schedule_sync_from_coordinator()
+        assert len(captured) == 1
+        assert captured[0].cr_frame is None
+        assert entity._sync_pending is False
+
+        entity._removed = True
+        mock_hass.async_create_task = MagicMock()
+        entity._schedule_sync_from_coordinator()
+        mock_hass.async_create_task.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_async_sync_generation_and_removal_guards(
+        self,
+        mock_hass: HomeAssistant,
+        mock_config_entry: Any,
+        mock_charger: MagicMock,
+    ) -> None:
+        """Stale generations and removed entities bail out without clobbering newer syncs."""
+        mock_charger.all_properties = {"test_prop": "fresh"}
+        desc = WattpilotSensorEntityDescription(
+            key="test",
+            charger_key="test_prop",
+            name="Test",
+            source=SOURCE_PROPERTY,
+        )
+        entity = ChargerPlatformEntity(mock_hass, mock_config_entry, desc, mock_charger)
+        entity.coordinator.data = {"test_prop": "fresh"}
+        entity.async_write_ha_state = MagicMock()
+
+        # Stale generation passed directly bails out and keeps newer _sync_pending intact.
+        entity._sync_generation = 2
+        entity._sync_pending = True
+        await entity._async_sync_from_coordinator(1)
+        entity.async_write_ha_state.assert_not_called()
+        assert entity._sync_pending is True
+
+        # Generation bump mid-await (simulating disconnect + rapid reconnect) aborts write
+        # and does not clear the newer generation's _sync_pending.
+        async def _bump_gen_during_fetch() -> Any:
+            entity._sync_generation += 1
+            entity._sync_pending = True
+            return "stale"
+
+        with patch.object(
+            entity,
+            "_async_get_fresh_property",
+            side_effect=_bump_gen_during_fetch,
+        ):
+            await entity._async_sync_from_coordinator(entity._sync_generation)
+        entity.async_write_ha_state.assert_not_called()
+        assert entity._sync_pending is True
+
+        # Removal mid-await aborts write cleanly.
+        entity._sync_pending = True
+
+        async def _remove_during_validate(val: Any) -> Any:
+            entity._removed = True
+            return val
+
+        with patch.object(
+            entity,
+            "_async_update_validate_property",
+            side_effect=_remove_during_validate,
+        ):
+            await entity._async_sync_from_coordinator(entity._sync_generation)
+        entity.async_write_ha_state.assert_not_called()
+        assert entity._sync_pending is False
+
+    @pytest.mark.asyncio
+    async def test_unknown_state_polymorphism_for_switch(
+        self,
+        mock_hass: HomeAssistant,
+        mock_config_entry: Any,
+        mock_charger: MagicMock,
+    ) -> None:
+        """ChargerSwitch overrides _unknown_state to STATE_UNKNOWN while base uses None."""
+        from homeassistant.const import STATE_UNKNOWN
+
+        from custom_components.wattpilot.descriptions import (
+            WattpilotSwitchEntityDescription,
+        )
+        from custom_components.wattpilot.switch import ChargerSwitch
+
+        assert ChargerPlatformEntity._unknown_state is None
+        assert ChargerSwitch._unknown_state == STATE_UNKNOWN
+
+        mock_charger.all_properties = {"fre": True}
+        desc = WattpilotSwitchEntityDescription(
+            key="remain_in_eco_mode",
+            charger_key="fre",
+            name="Remain in Eco Mode",
+            source=SOURCE_PROPERTY,
+        )
+        switch = ChargerSwitch(mock_hass, mock_config_entry, desc, mock_charger)
+        switch.coordinator.data = {"fre": True}
+        switch.async_write_ha_state = MagicMock()
+        with patch.object(
+            switch,
+            "_async_update_validate_platform_state",
+            new_callable=AsyncMock,
+            return_value=None,
+        ):
+            await switch._async_sync_from_coordinator()
+        assert switch._internal_state == STATE_UNKNOWN
+        assert switch.is_on is None
+        switch.async_write_ha_state.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_async_added_to_hass_removal_cleans_up_timer_and_listener(
+        self,
+        mock_hass: HomeAssistant,
+        mock_config_entry: Any,
+        mock_charger: MagicMock,
+    ) -> None:
+        """Removing a throttled attribute entity cancels timers, marks removed, and unsubscribes."""
+        mock_charger.last_message_at = None
+        desc = WattpilotSensorEntityDescription(
+            key="last_message",
+            charger_key="last_message_at",
+            name="Last Message",
+            source=SOURCE_ATTRIBUTE,
+            write_throttle_seconds=30,
+        )
+        entity = ChargerPlatformEntity(mock_hass, mock_config_entry, desc, mock_charger)
+        remove_callbacks: list[Any] = []
+        entity.async_on_remove = MagicMock(side_effect=remove_callbacks.append)
+        unsub_listener = MagicMock()
+        entity.coordinator.async_add_message_listener = MagicMock(
+            return_value=unsub_listener
+        )
+
+        with patch(
+            "custom_components.wattpilot.entities.CoordinatorEntity.async_added_to_hass",
+            new_callable=AsyncMock,
+        ):
+            await entity.async_added_to_hass()
+
+        entity.coordinator.async_add_message_listener.assert_called_once_with(
+            entity._handle_message_update
+        )
+        timer_cancel = MagicMock()
+        entity._trailing_write_unsub = timer_cancel
+        gen_before = entity._sync_generation
+
+        for cb in remove_callbacks:
+            cb()
+
+        assert entity._removed is True
+        assert entity._sync_generation == gen_before + 1
+        assert entity._trailing_write_unsub is None
+        timer_cancel.assert_called_once()
+        unsub_listener.assert_called_once()
+
+        # Once removed, timer/message/coordinator callbacks and _write_state are all no-ops.
+        entity.async_write_ha_state = MagicMock()
+        mock_hass.async_create_task.reset_mock()
+        entity._handle_trailing_write_timer(None)
+        entity._handle_message_update()
+        entity._handle_coordinator_update()
+        entity._write_state("ignored")
+        mock_hass.async_create_task.assert_not_called()
+        entity.async_write_ha_state.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_async_sync_namespacelist_aborts_on_generation_change_mid_fetch(
+        self,
+        mock_hass: HomeAssistant,
+        mock_config_entry: Any,
+        mock_charger: MagicMock,
+    ) -> None:
+        """Namespacelist sync aborts cleanly if invalidated while awaiting fresh data."""
+        mock_charger.all_properties = {"cards": [{"energy": 100}]}
+        ns_desc = WattpilotSensorEntityDescription(
+            key="card_0",
+            charger_key="cards",
+            name="Card 0",
+            source=SOURCE_NAMESPACELIST,
+            namespace_id="0",
+            value_id="energy",
+        )
+        ns_entity = ChargerPlatformEntity(
+            mock_hass, mock_config_entry, ns_desc, mock_charger
+        )
+        ns_entity.async_write_ha_state = MagicMock()
+
+        async def _invalidate_during_fetch() -> Any:
+            ns_entity._sync_generation += 1
+            return [{"energy": 200}]
+
+        with patch.object(
+            ns_entity,
+            "_async_get_fresh_property",
+            side_effect=_invalidate_during_fetch,
+        ):
+            await ns_entity._async_sync_from_coordinator(ns_entity._sync_generation)
+        ns_entity.async_write_ha_state.assert_not_called()
+
     def test_available_logs_transitions_only(
         self,
         mock_hass: HomeAssistant,
