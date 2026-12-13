@@ -188,6 +188,9 @@
       },
       "charging": {
         "name": "Charging"
+      },
+      "allow_charging": {
+        "name": "Allow Charging"
       }
     },
     "sensor": {

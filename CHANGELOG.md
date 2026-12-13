@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Charging permission binary sensor (`allow_charging`)**: Exposed the charger's charging permission property (`alw`) as a primary, enabled-by-default `binary_sensor` entity so automations can directly observe whether the Wattpilot permits the vehicle to draw power ([#276](https://github.com/tinkerologie/ha-wattpilot/issues/276)).
+
 ### Changed
 
 - Updated `wattpilot-api` requirement to `>=1.7.0` (adds disconnect state invalidation and `on_connection_change` lifecycle callbacks) ([#277](https://github.com/tinkerologie/ha-wattpilot/issues/277)).
