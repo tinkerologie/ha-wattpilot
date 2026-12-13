@@ -9,8 +9,12 @@ import pytest
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.core import HomeAssistant
 
-from custom_components.wattpilot.const import ATTR_ONLY_WRITE_INTERVAL
+from custom_components.wattpilot.const import (
+    ATTR_ONLY_WRITE_INTERVAL,
+    LAST_MESSAGE_WRITE_INTERVAL,
+)
 from custom_components.wattpilot.descriptions import (
+    SOURCE_ATTRIBUTE,
     SOURCE_PROPERTY,
     WattpilotSensorEntityDescription,
 )
@@ -127,3 +131,50 @@ async def test_disconnect_resets_throttle_for_reconnect_with_same_value(
     mock_charger.connected = True
     await _push(entity, "a", 1005.0)
     assert entity.async_write_ha_state.call_count == 4
+
+
+@pytest.mark.asyncio
+async def test_write_throttle_seconds_skips_coordinator_sync_tasks_within_window(
+    mock_hass: HomeAssistant, mock_config_entry: Any, mock_charger: MagicMock
+) -> None:
+    """Throttled attribute entities skip spawning sync tasks during the steady-state window."""
+    import datetime as dt
+
+    t0 = dt.datetime(2026, 12, 13, 3, 0, 0, tzinfo=dt.UTC)
+    mock_charger.last_message_at = t0
+    mock_charger.session_id = 1
+    desc = WattpilotSensorEntityDescription(
+        key="last_message",
+        charger_key="last_message_at",
+        source=SOURCE_ATTRIBUTE,
+        device_class=SensorDeviceClass.TIMESTAMP,
+        write_throttle_seconds=LAST_MESSAGE_WRITE_INTERVAL,
+        extra_charger_attributes=("session_id",),
+    )
+    sensor = ChargerSensor(mock_hass, mock_config_entry, desc, mock_charger)
+    sensor.entity_id = "sensor.test_last_message"
+    sensor.async_write_ha_state = MagicMock()  # type: ignore[method-assign]
+    mock_hass.states.get = MagicMock(return_value=MagicMock(state=t0.isoformat()))
+
+    await _push(sensor, t0, 1000.0)
+    assert sensor.async_write_ha_state.call_count == 1
+    mock_hass.async_create_task.reset_mock()
+
+    # Inside the 30-second window with unchanged session_id -> no async sync task created.
+    with patch(MONOTONIC, return_value=1010.0):
+        sensor._handle_coordinator_update()
+    mock_hass.async_create_task.assert_not_called()
+
+    # Session ID change inside the window -> sync task is scheduled immediately.
+    mock_charger.session_id = 2
+    with patch(MONOTONIC, return_value=1015.0):
+        sensor._handle_coordinator_update()
+    mock_hass.async_create_task.assert_called_once()
+
+    # Once the 30-second window expires -> sync task is scheduled.
+    mock_charger.session_id = 1
+    sensor._sync_pending = False
+    mock_hass.async_create_task.reset_mock()
+    with patch(MONOTONIC, return_value=1000.0 + LAST_MESSAGE_WRITE_INTERVAL):
+        sensor._handle_coordinator_update()
+    mock_hass.async_create_task.assert_called_once()

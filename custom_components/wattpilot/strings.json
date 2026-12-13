@@ -283,6 +283,9 @@
       },
       "cable_current_limit": {
         "name": "Cable current limit"
+      },
+      "last_message": {
+        "name": "Last Message"
       }
     },
     "switch": {
