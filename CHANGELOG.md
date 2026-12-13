@@ -7,14 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.2] - 2026-12-13
+
 ### Added
 
 - **Charging permission binary sensor (`allow_charging`)**: Exposed the charger's charging permission property (`alw`) as a primary, enabled-by-default `binary_sensor` entity so automations can directly observe whether the Wattpilot permits the vehicle to draw power ([#276](https://github.com/tinkerologie/ha-wattpilot/issues/276)).
-- **Session liveness diagnostic sensor (`last_message`) and freshness documentation**: Added an opt-in, disabled-by-default diagnostic `TIMESTAMP` sensor (`last_message`) backed by `charger.last_message_at` with `session_id` in its extra state attributes. Steady-state writes are throttled to at most once every 30 seconds (`LAST_MESSAGE_WRITE_INTERVAL`) to avoid high-frequency recorder writes, while initial setup and session reconnects write immediately and disconnects immediately transition the entity to `unavailable`. Documented the push/delta session-liveness freshness model, Fronius Wattpilot 11 kW firmware `42.5` compatibility, and concurrent WebSocket caveats in `README.md` ([#278](https://github.com/tinkerologie/ha-wattpilot/issues/278)).
+- **Session liveness diagnostic sensor (`last_message`) and freshness documentation**: Added an opt-in, disabled-by-default diagnostic `TIMESTAMP` sensor (`last_message`) backed by `charger.last_message_at` with `session_id` in its extra state attributes. Steady-state writes are throttled to at most once every 30 seconds (`LAST_MESSAGE_WRITE_INTERVAL`) with a trailing-edge flush and support for non-property WebSocket frames (`on_message`), while initial setup and session reconnects write immediately and disconnects immediately transition the entity to `unavailable`. Documented the push/delta session-liveness freshness model, Fronius Wattpilot 11 kW firmware `42.5` compatibility, and concurrent WebSocket caveats in `README.md` ([#278](https://github.com/tinkerologie/ha-wattpilot/issues/278)).
 
 ### Changed
 
-- Updated `wattpilot-api` requirement to `>=1.7.0` (adds disconnect state invalidation and `on_connection_change` lifecycle callbacks) ([#277](https://github.com/tinkerologie/ha-wattpilot/issues/277)).
+- Updated `wattpilot-api` requirement to `>=1.7.0` (adds disconnect state invalidation, `on_connection_change` lifecycle callbacks, `session_id`, and `last_message_at`) ([#277](https://github.com/tinkerologie/ha-wattpilot/issues/277)).
 
 ### Fixed
 
