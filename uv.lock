@@ -3084,7 +3084,7 @@ wheels = [
 
 [[package]]
 name = "winrt-windows-devices-bluetooth-genericattributeprofile"
-version = "4!10.0.28000.2957"
+version = "4!10.0.28000.3231"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "winrt-runtime" },
@@ -3092,9 +3092,9 @@ dependencies = [
     { name = "winrt-windows-foundation-collections" },
     { name = "winrt-windows-storage-streams" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/20/0e/5933411848bab0fcb432c235c243acaf5e3185c93b38536bcd515f3f2c5f/winrt_windows_devices_bluetooth_genericattributeprofile-4!10.0.28000.2957.tar.gz", hash = "sha256:f9b20277d127ac2dd307f3fdb51e218b55158ba0963c52d555de5a1f8856a599", size = 34073, upload-time = "2026-10-31T23:43:54.587Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a6/c8/eccd1c317171ae848d10b0512381ade3ea69a35cb2956499d77c710dbe43/winrt_windows_devices_bluetooth_genericattributeprofile-4!10.0.28000.3231.tar.gz", hash = "sha256:246e95a1cbde38fede828eab5a825c4794f3408aeafadc749667b5c41acdc670", size = 34077, upload-time = "2026-12-12T19:16:10.793Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/72/d7/c7df17e8c3d7ddab7f2bc6b0ce557836ce3b7dff944fc27fd7dd7caa7a77/winrt_windows_devices_bluetooth_genericattributeprofile-4!10.0.28000.2957-py3-none-any.whl", hash = "sha256:3e95b316a941106fd8193dead1a31e6abf9f118efceb58da2388e943fcf5f6d8", size = 37585, upload-time = "2026-10-31T23:38:53.181Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/2b/e7c9499de3f987550be8f81ceb94c4266c34570ecdb0e1e74f84531c9f4f/winrt_windows_devices_bluetooth_genericattributeprofile-4!10.0.28000.3231-py3-none-any.whl", hash = "sha256:87afd9f1ef6d6b63fc963d8c77cc92e17a7e91140f91be48b176c8266818deb1", size = 37584, upload-time = "2026-12-12T19:11:48.925Z" },
 ]
 
 [[package]]
