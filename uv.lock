@@ -3099,7 +3099,7 @@ wheels = [
 
 [[package]]
 name = "winrt-windows-devices-enumeration"
-version = "4!10.0.28000.2957"
+version = "4!10.0.28000.3231"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "winrt-runtime" },
@@ -3107,9 +3107,9 @@ dependencies = [
     { name = "winrt-windows-foundation-collections" },
     { name = "winrt-windows-storage-streams" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/03/fb/26fea411e8ef44a77f9cd5e4b5d2a0aaaabe6f0710d7f273d14621c6322e/winrt_windows_devices_enumeration-4!10.0.28000.2957.tar.gz", hash = "sha256:a25e63b02f2d79e451e6a1a3418bfac527ca7525a4473758bb958ab7b6b8313f", size = 22774, upload-time = "2026-10-31T23:43:57.98Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/91/9c/4db4fdd208623f0ba6455b95c5fd1c67e6bcd31c40828478bb4a1970cc55/winrt_windows_devices_enumeration-4!10.0.28000.3231.tar.gz", hash = "sha256:c5ed585965d355e3423a6f1cb81d695e9a180c680fae20526c1e121f823e9dab", size = 22774, upload-time = "2026-12-12T19:16:13.679Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a7/50/479a808d1c24455ef17765575dcad6878664e7d6c42e5251efe69124b757/winrt_windows_devices_enumeration-4!10.0.28000.2957-py3-none-any.whl", hash = "sha256:0d76f1961bede3dfaf92939ca16edb882daa97bf6481e2dadc8174fec64e7a7e", size = 25084, upload-time = "2026-10-31T23:38:58.087Z" },
+    { url = "https://files.pythonhosted.org/packages/b7/c5/974c6f148e3aa769c150e3b09ff6be7910a9eba38020376825d964fddb3f/winrt_windows_devices_enumeration-4!10.0.28000.3231-py3-none-any.whl", hash = "sha256:f64dcec9575b5607b3b36ed99298493ef60b8b276c24c0a764c6a4eb76333858", size = 25080, upload-time = "2026-12-12T19:11:52.785Z" },
 ]
 
 [[package]]
