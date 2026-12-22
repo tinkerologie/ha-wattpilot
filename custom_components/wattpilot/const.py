@@ -4,16 +4,18 @@ from __future__ import annotations
 
 from typing import Final
 
+from homeassistant.const import Platform
+
 DOMAIN: Final = "wattpilot"
-SUPPORTED_PLATFORMS: Final = [
-    "binary_sensor",
-    "button",
-    "number",
-    "select",
-    "sensor",
-    "switch",
-    "time",
-    "update",
+SUPPORTED_PLATFORMS: Final[list[Platform]] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+    Platform.TIME,
+    Platform.UPDATE,
 ]
 
 DEFAULT_NAME: Final = "Wattpilot"

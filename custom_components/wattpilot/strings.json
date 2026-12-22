@@ -42,56 +42,56 @@
         "title": "Cloud Connection",
         "description": "Connect to your Wattpilot charger via the Fronius/go-e cloud. Requires internet access but works from anywhere.",
         "data": {
-          "friendly_name": "Name",
+          "friendly_name": "[%key:component::wattpilot::config::step::local::data::friendly_name%]",
           "serial": "Serial number",
-          "password": "Password",
-          "timeout": "Connection timeout"
+          "password": "[%key:component::wattpilot::config::step::local::data::password%]",
+          "timeout": "[%key:component::wattpilot::config::step::local::data::timeout%]"
         },
         "data_description": {
-          "friendly_name": "A friendly name for your charger (e.g., 'Garage Charger').",
+          "friendly_name": "[%key:component::wattpilot::config::step::local::data_description::friendly_name%]",
           "serial": "The serial number of your Wattpilot (found on the charger's label or in the app under Settings > Info).",
           "password": "The cloud connection password (find it in the Wattpilot app under Settings > Cloud or on the charger's sticker).",
-          "timeout": "Timeout in seconds for connection and initialization (default: 15)."
+          "timeout": "[%key:component::wattpilot::config::step::local::data_description::timeout%]"
         }
       },
       "reconfigure": {
         "title": "Reconfigure charger",
         "description": "Update the connection settings. Leave the password empty to keep the current one.",
         "data": {
-          "friendly_name": "Name",
-          "ip_address": "IP address",
-          "password": "Password",
-          "timeout": "Connection timeout",
-          "serial": "Serial number"
+          "friendly_name": "[%key:component::wattpilot::config::step::local::data::friendly_name%]",
+          "ip_address": "[%key:component::wattpilot::config::step::local::data::ip_address%]",
+          "password": "[%key:component::wattpilot::config::step::local::data::password%]",
+          "timeout": "[%key:component::wattpilot::config::step::local::data::timeout%]",
+          "serial": "[%key:component::wattpilot::config::step::cloud::data::serial%]"
         },
         "data_description": {
-          "friendly_name": "A friendly name for your charger (e.g., 'Garage Charger').",
-          "ip_address": "The local IP address of your Wattpilot (find it in your router or the Wattpilot app under Settings > WiFi).",
-          "password": "The local API password (find it in the Wattpilot app under Settings > WiFi > Show Password or on the charger's sticker).",
-          "timeout": "Timeout in seconds for connection and initialization (default: 15).",
-          "serial": "The serial number of your Wattpilot (found on the charger's label or in the app under Settings > Info)."
+          "friendly_name": "[%key:component::wattpilot::config::step::local::data_description::friendly_name%]",
+          "ip_address": "[%key:component::wattpilot::config::step::local::data_description::ip_address%]",
+          "password": "[%key:component::wattpilot::config::step::local::data_description::password%]",
+          "timeout": "[%key:component::wattpilot::config::step::local::data_description::timeout%]",
+          "serial": "[%key:component::wattpilot::config::step::cloud::data_description::serial%]"
         }
       },
       "reauth_confirm": {
         "title": "Reauthenticate charger",
         "description": "The charger {name} rejected the password. Enter the current password.",
         "data": {
-          "password": "Password"
+          "password": "[%key:component::wattpilot::config::step::local::data::password%]"
         },
         "data_description": {
-          "password": "The local API password (find it in the Wattpilot app under Settings > WiFi > Show Password or on the charger's sticker)."
+          "password": "[%key:component::wattpilot::config::step::local::data_description::password%]"
         }
       },
       "zeroconf_confirm": {
         "title": "Discovered Wattpilot",
         "description": "Wattpilot {serial} was found at {host}. Enter the charger password to add it.",
         "data": {
-          "friendly_name": "Name",
-          "password": "Password"
+          "friendly_name": "[%key:component::wattpilot::config::step::local::data::friendly_name%]",
+          "password": "[%key:component::wattpilot::config::step::local::data::password%]"
         },
         "data_description": {
-          "friendly_name": "A friendly name for your charger (e.g., 'Garage Charger').",
-          "password": "The local API password (find it in the Wattpilot app under Settings > WiFi > Show Password or on the charger's sticker)."
+          "friendly_name": "[%key:component::wattpilot::config::step::local::data_description::friendly_name%]",
+          "password": "[%key:component::wattpilot::config::step::local::data_description::password%]"
         }
       }
     },

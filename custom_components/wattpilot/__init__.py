@@ -13,7 +13,7 @@ from wattpilot_api import AuthenticationError
 
 from .const import DOMAIN, SUPPORTED_PLATFORMS
 from .coordinator import WattpilotCoordinator
-from .frontend import async_register_frontend
+from .frontend import async_register_frontend, async_unregister_frontend
 from .services import async_setup_services
 from .types import WattpilotConfigEntry, WattpilotRuntimeData
 from .utils import (
@@ -90,6 +90,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: WattpilotConfigEntry) ->
     except BaseException:
         await async_DisconnectCharger(entry.entry_id, charger)
         raise
+    await async_register_frontend(hass)
     return True
 
 
@@ -115,4 +116,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: WattpilotConfigEntry) -
     )
     if unload_ok:
         await async_DisconnectCharger(entry.entry_id, entry.runtime_data.charger)
+        if not any(
+            other.entry_id != entry.entry_id
+            for other in hass.config_entries.async_loaded_entries(DOMAIN)
+        ):
+            async_unregister_frontend(hass)
     return unload_ok
