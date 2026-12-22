@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from homeassistant.components.frontend import add_extra_js_url
-from homeassistant.components.http.server import StaticPathConfig
+from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.components.lovelace.resources import ResourceStorageCollection
+from homeassistant.core import callback
 from homeassistant.loader import async_get_integration
 from homeassistant.util.hass_dict import HassKey
 
@@ -26,6 +28,7 @@ FRONTEND_PATH: Final = Path(__file__).parent / "frontend"
 CARD_FILES: Final = ("wattpilot-cards.js",)
 _REGISTERED: HassKey[bool] = HassKey(f"{DOMAIN}_frontend_registered")
 _STATIC_REGISTERED: HassKey[bool] = HassKey(f"{DOMAIN}_frontend_static_registered")
+_EXTRA_JS_URLS: HassKey[list[str]] = HassKey(f"{DOMAIN}_frontend_extra_js_urls")
 
 
 def _frontend_digest(path: Path) -> str:
@@ -119,5 +122,17 @@ async def _async_register_resources(hass: HomeAssistant, urls: dict[str, str]) -
                     existing["id"], {"url": versioned_url, "res_type": "module"}
                 )
     else:
+        extra_urls: list[str] = []
         for url in urls.values():
             add_extra_js_url(hass, url)
+            extra_urls.append(url)
+        hass.data[_EXTRA_JS_URLS] = extra_urls
+
+
+@callback
+def async_unregister_frontend(hass: HomeAssistant) -> None:
+    """Remove registered extra JS URLs and reset registration state on unload."""
+    hass.data.pop(_REGISTERED, None)
+    for url in hass.data.pop(_EXTRA_JS_URLS, []):
+        with suppress(KeyError):
+            remove_extra_js_url(hass, url)

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Home Assistant 2027.1.x+ readiness** ([#301](https://github.com/tinkerologie/ha-wattpilot/issues/301), [#297](https://github.com/tinkerologie/ha-wattpilot/issues/297)):
+  - Deduplicated repeated config flow strings in `strings.json` using `[%key:component::wattpilot::config::step::...%]` references to satisfy Home Assistant 2027.1 Hassfest translation checks while preserving resolved strings in `translations/en.json` and `translations/de.json`.
+  - Added `"connectivity": ["cloud", "network"]` to `manifest.json` and updated `hacs.json` minimums to Home Assistant `2026.12.0` and HACS `2.0.5`.
+  - Converted `SUPPORTED_PLATFORMS` to `homeassistant.const.Platform` enum values and standardized `StaticPathConfig` import to `homeassistant.components.http`.
+  - Added `remove_extra_js_url` cleanup on unload when the last config entry is unloaded (and re-registration on subsequent setup).
+  - Added the pinned Hassfest validation job to `.github/workflows/validate.yml` and updated its `quality-scale` Python version to `3.14.2`.
+
 ## [2026.12.2] - 2026-12-13
 
 ### Added

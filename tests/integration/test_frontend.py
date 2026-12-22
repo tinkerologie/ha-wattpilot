@@ -10,15 +10,20 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.wattpilot import async_setup, frontend
+from custom_components.wattpilot.const import DOMAIN
 from custom_components.wattpilot.frontend import (
     CARD_FILES,
     FRONTEND_PATH,
     FRONTEND_URL_BASE,
     _frontend_digest,
     async_register_frontend,
+    async_unregister_frontend,
 )
+
+from .conftest import ENTRY_DATA
 
 MANIFEST = Path(frontend.__file__).parent / "manifest.json"
 
@@ -225,3 +230,80 @@ async def test_async_setup_registers_frontend(
         result = await async_setup(hass, {})
         assert result is True
         mock_reg.assert_awaited_once_with(hass)
+
+
+async def test_unregister_removes_extra_js_urls_and_allows_reregister(
+    hass: HomeAssistant, http: MagicMock, enable_custom_integrations: None
+) -> None:
+    """async_unregister_frontend removes YAML-mode extra JS URLs and resets state."""
+    expected = list(_expected_urls().values())
+    hass.data[LOVELACE_DATA] = SimpleNamespace(resources=None)
+
+    with (
+        patch.object(frontend, "add_extra_js_url") as add_js,
+        patch.object(frontend, "remove_extra_js_url") as remove_js,
+    ):
+        await async_register_frontend(hass)
+        assert [c.args[1] for c in add_js.call_args_list] == expected
+
+        async_unregister_frontend(hass)
+        assert [c.args[1] for c in remove_js.call_args_list] == expected
+        assert not hass.data.get(frontend._REGISTERED)
+
+        # Calling unregister again is a safe no-op.
+        async_unregister_frontend(hass)
+        assert remove_js.call_count == len(expected)
+
+        # Re-registering adds the extra JS URL again without re-registering static paths.
+        await async_register_frontend(hass)
+        assert add_js.call_count == len(expected) * 2
+        http.async_register_static_paths.assert_awaited_once()
+
+
+async def test_unload_entry_cleans_up_extra_js_urls_only_after_last_entry(
+    hass: HomeAssistant,
+    http: MagicMock,
+    connect_charger: AsyncMock,
+    enable_custom_integrations: None,
+) -> None:
+    """remove_extra_js_url runs only when the last loaded config entry unloads."""
+    expected = list(_expected_urls().values())
+    hass.data[LOVELACE_DATA] = SimpleNamespace(resources=None)
+
+    entry1 = MockConfigEntry(
+        domain=DOMAIN, title="Garage 1", unique_id="12345678", data=dict(ENTRY_DATA)
+    )
+    entry2 = MockConfigEntry(
+        domain=DOMAIN,
+        title="Garage 2",
+        unique_id="87654321",
+        data={**ENTRY_DATA, "friendly_name": "Garage 2", "ip_address": "192.168.1.101"},
+    )
+    entry1.add_to_hass(hass)
+
+    with (
+        patch.object(frontend, "add_extra_js_url") as add_js,
+        patch.object(frontend, "remove_extra_js_url") as remove_js,
+    ):
+        assert await hass.config_entries.async_setup(entry1.entry_id)
+        entry2.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry2.entry_id)
+        await hass.async_block_till_done()
+        assert [c.args[1] for c in add_js.call_args_list] == expected
+
+        # Unloading the first entry keeps frontend registered for the second entry.
+        assert await hass.config_entries.async_unload(entry1.entry_id)
+        await hass.async_block_till_done()
+        remove_js.assert_not_called()
+
+        # Unloading the last remaining entry cleans up the extra JS URLs.
+        assert await hass.config_entries.async_unload(entry2.entry_id)
+        await hass.async_block_till_done()
+        assert [c.args[1] for c in remove_js.call_args_list] == expected
+
+        # Reloading an entry re-registers the extra JS URLs cleanly.
+        assert await hass.config_entries.async_setup(entry1.entry_id)
+        await hass.async_block_till_done()
+        assert add_js.call_count == len(expected) * 2
+        assert await hass.config_entries.async_unload(entry1.entry_id)
+        await hass.async_block_till_done()

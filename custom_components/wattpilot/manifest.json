@@ -5,6 +5,7 @@
   "categories": ["energy.ev_charging"],
   "codeowners": ["@ruaan-deysel"],
   "config_flow": true,
+  "connectivity": ["cloud", "network"],
   "dependencies": [],
   "documentation": "https://github.com/tinkerologie/ha-wattpilot",
   "integration_type": "device",

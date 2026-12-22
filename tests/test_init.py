@@ -15,19 +15,22 @@ class TestIntegrationSetup:
         assert DOMAIN == "wattpilot"
 
     def test_supported_platforms(self) -> None:
-        """Test supported platforms are defined."""
+        """Test supported platforms are defined as Platform enums."""
+        from homeassistant.const import Platform
+
         from custom_components.wattpilot.const import SUPPORTED_PLATFORMS
 
         expected_platforms = [
-            "binary_sensor",
-            "button",
-            "number",
-            "select",
-            "sensor",
-            "switch",
-            "time",
-            "update",
+            Platform.BINARY_SENSOR,
+            Platform.BUTTON,
+            Platform.NUMBER,
+            Platform.SELECT,
+            Platform.SENSOR,
+            Platform.SWITCH,
+            Platform.TIME,
+            Platform.UPDATE,
         ]
+        assert all(isinstance(p, Platform) for p in SUPPORTED_PLATFORMS)
         assert sorted(SUPPORTED_PLATFORMS) == sorted(expected_platforms)
 
     def test_runtime_data_structure(self) -> None:
@@ -117,7 +120,7 @@ class TestManifest:
             assert field in manifest, f"Missing required field: {field}"
 
     def test_manifest_iot_class(self) -> None:
-        """Test manifest has correct IoT class."""
+        """Test manifest has correct IoT class and connectivity metadata."""
         import json
         from pathlib import Path
 
@@ -129,6 +132,7 @@ class TestManifest:
 
         # Should be local_push since it uses WebSocket
         assert manifest["iot_class"] == "local_push"
+        assert manifest["connectivity"] == ["cloud", "network"]
 
     def test_manifest_no_yaml_dependencies(self) -> None:
         """Test manifest no longer requires pyyaml or aiofiles."""
@@ -236,3 +240,32 @@ class TestEntityDescriptions:
         assert de["entity"]["sensor"]["last_message"]["name"] == "Letzte Nachricht"
         assert "default" in icons["entity"]["binary_sensor"]["allow_charging"]
         assert "default" in icons["entity"]["sensor"]["last_message"]
+
+    def test_strings_references_resolve_to_english_translations(self) -> None:
+        """strings.json key references resolve in one hop and match translations/en.json."""
+        import json
+        import re
+        from pathlib import Path
+        from typing import Any
+
+        base = Path(__file__).parent.parent / "custom_components/wattpilot"
+        strings = json.loads((base / "strings.json").read_text(encoding="utf-8"))
+        en = json.loads((base / "translations/en.json").read_text(encoding="utf-8"))
+
+        ref_pattern = re.compile(r"^\[%key:component::wattpilot::(.+)%\]$")
+
+        def _resolve(node: Any) -> Any:
+            if isinstance(node, dict):
+                return {k: _resolve(v) for k, v in node.items()}
+            if isinstance(node, str) and (match := ref_pattern.match(node)):
+                target: Any = strings
+                for part in match.group(1).split("::"):
+                    target = target[part]
+                assert isinstance(target, str)
+                assert not ref_pattern.match(target), (
+                    f"Chained reference not allowed: {node}"
+                )
+                return target
+            return node
+
+        assert _resolve(strings) == en
